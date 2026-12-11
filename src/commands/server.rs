@@ -59,8 +59,12 @@ pub enum ServerCommands {
         #[arg(long = "http-only", hide = true, conflicts_with = "grpc_only")]
         http_only: bool,
 
-        /// Use this PostgreSQL database instead of starting one
-        #[arg(long = "database-url", env = "DATABASE_URL")]
+        /// Use this PostgreSQL database instead of starting one. Without the
+        /// flag, DATABASE_URL is used when it is set; either way the command
+        /// says which database it uses and where that came from.
+        // Not clap's `env`: that loses where the value came from, and --help
+        // would print the variable's value, password included.
+        #[arg(long = "database-url")]
         database_url: Option<String>,
 
         /// No longer used: the engine does not use Redis
@@ -183,9 +187,11 @@ pub async fn execute(cmd: ServerCommand, global_config: &GlobalConfig) -> Result
             no_ui,
         } => {
             warn_unused(grpc_only || http_only, redis_url.is_some());
-            if let (Some(url), false) = (&database_url, global_config.quiet) {
-                eprintln!("Using the database at {}", mask_url_password(url));
+            let database = resolve_database_url(database_url, std::env::var(DATABASE_URL_ENV).ok());
+            if let (Some(database), false) = (&database, global_config.quiet) {
+                eprintln!("{}", database.describe());
             }
+            let database_url = database.map(|d| d.url);
             let opts = EngineOptions {
                 image: EngineOptions::image_for(&engine_version, image.as_deref()),
                 grpc_port,
@@ -593,15 +599,71 @@ async fn server_version(
 }
 
 /// Mask password in URL for display
-fn mask_url_password(url: &str) -> String {
-    if let Ok(mut parsed) = url::Url::parse(url) {
-        if parsed.password().is_some() {
-            let _ = parsed.set_password(Some("****"));
+/// The variable `server start` reads a database URL from without the flag.
+const DATABASE_URL_ENV: &str = "DATABASE_URL";
+
+/// Where the database URL `server start` uses came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DatabaseSource {
+    Flag,
+    Env,
+}
+
+/// The database `server start` points the engine at, and where it came from.
+#[derive(Debug)]
+struct Database {
+    url: String,
+    source: DatabaseSource,
+}
+
+impl Database {
+    /// The line that says which database is used and why, without the user
+    /// name or password: only the host, the port and the database name.
+    fn describe(&self) -> String {
+        let place = database_location(&self.url)
+            .map(|location| format!("the database at {location}"))
+            .unwrap_or_else(|| "the database URL".to_string());
+        match self.source {
+            DatabaseSource::Flag => format!("Using {place}, from --database-url"),
+            DatabaseSource::Env => format!(
+                "Using {place}, from {DATABASE_URL_ENV} in the environment \
+                 (pass --database-url to choose another)"
+            ),
         }
-        parsed.to_string()
-    } else {
-        url.to_string()
     }
+}
+
+/// The flag wins over the variable; an empty value counts as none.
+fn resolve_database_url(flag: Option<String>, env: Option<String>) -> Option<Database> {
+    let non_empty = |v: Option<String>| v.filter(|v| !v.trim().is_empty());
+    non_empty(flag)
+        .map(|url| Database {
+            url,
+            source: DatabaseSource::Flag,
+        })
+        .or_else(|| {
+            non_empty(env).map(|url| Database {
+                url,
+                source: DatabaseSource::Env,
+            })
+        })
+}
+
+/// `host:port/name` of a database URL, or `None` when it is not one. Never
+/// the user name or password.
+fn database_location(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url).ok()?;
+    let host = parsed.host_str().filter(|h| !h.is_empty())?;
+    let mut location = host.to_string();
+    if let Some(port) = parsed.port() {
+        location.push_str(&format!(":{port}"));
+    }
+    let name = parsed.path().trim_start_matches('/');
+    if !name.is_empty() {
+        location.push('/');
+        location.push_str(name);
+    }
+    Some(location)
 }
 
 #[cfg(test)]
@@ -609,15 +671,81 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_mask_url_password() {
-        let url = "postgresql://user:secret@localhost:5432/db";
-        let masked = mask_url_password(url);
-        assert!(masked.contains("****"));
-        assert!(!masked.contains("secret"));
+    fn the_flag_is_used_and_named_as_the_source() {
+        let db = resolve_database_url(
+            Some("postgresql://u@db.example:5433/flag".into()),
+            Some("postgresql://u@other:5432/env".into()),
+        )
+        .unwrap();
+        assert_eq!(db.source, DatabaseSource::Flag);
+        assert_eq!(db.url, "postgresql://u@db.example:5433/flag");
+        assert_eq!(
+            db.describe(),
+            "Using the database at db.example:5433/flag, from --database-url"
+        );
+    }
 
-        let url_no_pass = "postgresql://user@localhost:5432/db";
-        let masked = mask_url_password(url_no_pass);
-        assert!(!masked.contains("****"));
+    #[test]
+    fn the_variable_is_used_without_the_flag_and_named_as_the_source() {
+        let db =
+            resolve_database_url(None, Some("postgresql://u@localhost:5432/app".into())).unwrap();
+        assert_eq!(db.source, DatabaseSource::Env);
+        let line = db.describe();
+        assert!(line.contains("localhost:5432/app"), "{line}");
+        assert!(
+            line.contains("from DATABASE_URL in the environment"),
+            "{line}"
+        );
+        assert!(line.contains("--database-url"), "{line}");
+    }
+
+    #[test]
+    fn no_database_url_and_empty_values_mean_a_local_database() {
+        assert!(resolve_database_url(None, None).is_none());
+        assert!(resolve_database_url(Some(String::new()), Some("  ".into())).is_none());
+        let db = resolve_database_url(Some(String::new()), Some("postgresql://h/d".into()));
+        assert_eq!(db.unwrap().source, DatabaseSource::Env);
+    }
+
+    #[test]
+    fn the_password_and_user_are_never_shown() {
+        for source in [DatabaseSource::Flag, DatabaseSource::Env] {
+            let db = Database {
+                url: "postgresql://admin:s3cr%40t@db.internal:5432/orcher?sslmode=require".into(),
+                source,
+            };
+            let line = db.describe();
+            assert!(line.contains("db.internal:5432/orcher"), "{line}");
+            for secret in ["s3cr", "admin", "sslmode", "****"] {
+                assert!(!line.contains(secret), "{secret} in {line}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_value_that_is_not_a_url_is_not_printed() {
+        let db = Database {
+            url: "user=admin password=hunter2 host=db".into(),
+            source: DatabaseSource::Env,
+        };
+        let line = db.describe();
+        assert!(!line.contains("hunter2"), "{line}");
+        assert!(
+            line.starts_with("Using the database URL, from DATABASE_URL"),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn a_url_without_a_port_or_name_shows_the_host() {
+        assert_eq!(
+            database_location("postgresql://u:p@db").as_deref(),
+            Some("db")
+        );
+        assert_eq!(
+            database_location("postgres://db:6543").as_deref(),
+            Some("db:6543")
+        );
     }
 
     #[tokio::test]
