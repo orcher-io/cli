@@ -11,8 +11,8 @@ use clap::{Parser, Subcommand};
 #[command(version = env!("CARGO_PKG_VERSION"))]
 #[command(about = "Command-line interface for ORCHER workflow orchestration platform")]
 #[command(
-    long_about = "Start, inspect and control ORCHER workflows on a local engine, a \
-    self-hosted one or ORCHER Cloud."
+    long_about = "Start, inspect and control ORCHER workflows on a local engine or a \
+    self-hosted one."
 )]
 #[command(after_help = "\
 EXAMPLES:
@@ -62,7 +62,7 @@ pub struct Cli {
     #[arg(long, global = true, env = "ORCHER_SERVER")]
     pub server: Option<String>,
 
-    /// REST API URL (the engine's HTTP port, or a cloud gateway) - overrides context config
+    /// REST API URL (the engine's HTTP port) - overrides context config
     #[arg(long, global = true, env = "ORCHER_API_URL")]
     pub api_url: Option<String>,
 
@@ -171,7 +171,10 @@ EXAMPLES:
         action: ConfigCommands,
     },
 
+    // Hidden from help while ORCHER Cloud, which its login is for, is not
+    // available; it still runs, and showing it again is removing `hide`.
     /// Manage authentication
+    #[command(hide = true)]
     Auth {
         #[command(subcommand)]
         action: AuthCommands,
@@ -211,6 +214,21 @@ mod tests {
     #[test]
     fn the_command_tree_is_valid() {
         Cli::command().debug_assert();
+    }
+
+    /// ORCHER Cloud is not available, so help neither names it nor lists
+    /// `auth`, whose login is for it; the command itself still runs.
+    #[test]
+    fn help_does_not_offer_cloud() {
+        let help = Cli::command().render_long_help().to_string();
+        assert!(!help.to_lowercase().contains("cloud"), "{help}");
+        assert!(
+            !help.lines().any(|l| l.trim_start().starts_with("auth ")),
+            "{help}"
+        );
+
+        let parsed = Cli::try_parse_from(["orcher", "auth", "login", "--token"]).unwrap();
+        assert!(matches!(parsed.command, Commands::Auth { .. }));
     }
 
     /// A subcommand flag sharing an id with a global one parses as the wrong

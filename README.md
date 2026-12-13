@@ -18,13 +18,13 @@
 
 <br />
 
-`orcher` works the same against a local engine, a self-hosted one, or ORCHER Cloud.
+`orcher` works the same against a local engine or a self-hosted one.
 
 - <img height="14" src="https://octicons-col.vercel.app/server/38BDF0"> **Local engine**: `orcher dev start` runs the engine and its database in Docker, ready in seconds
 - <img height="14" src="https://octicons-col.vercel.app/rocket/38BDF0"> **Run**: start a workflow with JSON input or `key=value` parameters, and wait for its result
 - <img height="14" src="https://octicons-col.vercel.app/list-unordered/38BDF0"> **Inspect**: list, filter and search executions; see each one's status, result, journal, tasks and log
 - <img height="14" src="https://octicons-col.vercel.app/stop/38BDF0"> **Control**: cancel or terminate a workflow, send it an event, or act on many at once
-- <img height="14" src="https://octicons-col.vercel.app/globe/38BDF0"> **Cloud**: log in to ORCHER Cloud and keep a context per environment
+- <img height="14" src="https://octicons-col.vercel.app/globe/38BDF0"> **Contexts**: keep a context per environment, and switch between them
 - <img height="14" src="https://octicons-col.vercel.app/code/38BDF0"> **Scriptable**: `-o json`, `-o yaml` or `-o name`, and exit codes that mean something
 
 <br />
@@ -102,7 +102,6 @@ orcher logs order-1001 --follow            # its log, until it ends
 | `orcher namespace ...` | `list`, `get`, `create`, `update`, `deprecate`, `delete` |
 | `orcher api-key create\|list\|get\|revoke` | The engine's API keys: issue one with `--scope` (printed once), list, revoke at once |
 | `orcher batch ...` | Cancel, terminate, signal or reset many workflows at once, over the REST API |
-| `orcher auth login\|logout\|status` | Log in to ORCHER Cloud (browser device flow, token, or password) |
 | `orcher config ...` | Contexts: `get-contexts`, `use-context`, `set-context`, `view`, `test-connection` |
 | `orcher new python\|typescript\|rust <name>` | A new project on the published SDK: a workflow, a task, a worker, a starter and an end-to-end test |
 | `orcher new workflow <name>` | Add a workflow, with one task, to the project in this directory |
@@ -118,12 +117,11 @@ Run `orcher <command> --help` for every flag and more examples.
 | Flag | Environment | Default | |
 |------|-------------|---------|---|
 | `--server` | `ORCHER_SERVER` | the context's, else `http://localhost:50051` | The engine's gRPC address; `https://` uses TLS |
-| `--api-url` | `ORCHER_API_URL` | the context's `api`, else the `--server` host on port 8080 | The REST API: the engine's HTTP port, or a cloud gateway. API keys, batch operations, log streaming, login |
+| `--api-url` | `ORCHER_API_URL` | the context's `api`, else the `--server` host on port 8080 | The REST API: the engine's HTTP port. API keys, batch operations, log streaming |
 | `--context` | `ORCHER_CONTEXT` | the current context | A named environment from the config file |
 | `--config` | `ORCHER_CONFIG` | `~/.orcher/config.yaml` | The config file |
 | `-n`, `--namespace` | `ORCHER_NAMESPACE` | `default` | The namespace to act in |
 | | `ORCHER_API_KEY`, `ORCHER_TOKEN` | the context's stored login | Credentials for an engine that requires them |
-| | `ORCHER_CLOUD_URL` | `https://api.orcher.io` | Where ORCHER Cloud is |
 | | `ORCHER_CREDENTIAL_STORE` | the OS keychain | `file` keeps logins in `credentials` beside the config file (owner-only), as happens anyway where there is no keychain |
 | `-o`, `--output` | | `table` | `table`, `json`, `yaml` or `name` |
 
