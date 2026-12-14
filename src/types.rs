@@ -148,26 +148,36 @@ pub enum ConfigCommands {
 
 #[derive(Subcommand)]
 pub enum AuthCommands {
-    /// Login to ORCHER server
+    /// Log in to an engine with an API key, kept in the OS keychain
+    ///
+    /// The key is read from a prompt, or from stdin when piped
+    /// (`echo "$KEY" | orcher auth login --server <address>`), and checked
+    /// with an authenticated call before it is saved for the server's context.
     Login {
-        /// Server URL
+        /// Engine address (default: the current context's server)
         #[arg(long)]
         server: Option<String>,
 
-        /// Use token authentication
-        #[arg(long)]
+        /// Log in with an API key or token (the default)
+        #[arg(long, conflicts_with_all = ["password", "device", "username"])]
         token: bool,
 
+        // Password and device-flow login need a hosted gateway, which is not
+        // available; hidden from help, they still run.
+        /// Log in with a username and password
+        #[arg(long, hide = true, conflicts_with = "device")]
+        password: bool,
+
         /// Use device flow (for CLI/headless environments)
-        #[arg(long, conflicts_with = "token")]
+        #[arg(long, hide = true)]
         device: bool,
 
         /// OAuth provider for device flow (github, google, microsoft)
-        #[arg(long, requires = "device")]
+        #[arg(long, hide = true, requires = "device")]
         provider: Option<String>,
 
-        /// Username for basic auth
-        #[arg(short = 'u', long = "username")]
+        /// Username for password login (implies --password)
+        #[arg(short = 'u', long = "username", hide = true, conflicts_with = "device")]
         username: Option<String>,
     },
 

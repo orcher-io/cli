@@ -16,15 +16,22 @@ pub async fn execute(action: AuthCommands, global_config: &GlobalConfig) -> Resu
     match action {
         AuthCommands::Login {
             server,
-            token,
+            token: _,
+            password,
             device,
             provider,
             username,
         } => {
+            let method = if device {
+                LoginMethod::Device
+            } else if password || username.is_some() {
+                LoginMethod::Password
+            } else {
+                LoginMethod::Token
+            };
             login(
                 server.as_deref(),
-                token,
-                device,
+                method,
                 provider.as_deref(),
                 username.as_deref(),
                 global_config,
@@ -36,47 +43,73 @@ pub async fn execute(action: AuthCommands, global_config: &GlobalConfig) -> Resu
     }
 }
 
+/// How to log in. An API key (`Token`) is checked by the engine itself;
+/// the other two need a gateway that serves login.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LoginMethod {
+    Token,
+    Password,
+    Device,
+}
+
 /// Perform login authentication
 async fn login(
     server: Option<&str>,
-    use_token: bool,
-    use_device: bool,
+    method: LoginMethod,
     provider: Option<&str>,
     username: Option<&str>,
     global_config: &GlobalConfig,
 ) -> Result<()> {
     let config = load_or_create_config()?;
-    let server_url = login_url(server, &config)?;
+    let server_url = login_url(server, method, &config)?;
     if !global_config.quiet {
         println!("Logging in to {}", server_url);
     }
 
-    if use_device {
-        // Device flow authentication (for CLI/headless)
-        let provider = provider.unwrap_or("github");
-        login_with_device_flow(&server_url, provider, global_config).await
-    } else if use_token {
-        // Token-based authentication
-        login_with_token(&server_url, global_config).await
-    } else {
-        // Username/password authentication
-        login_with_credentials(&server_url, username, global_config).await
+    match method {
+        LoginMethod::Device => {
+            let provider = provider.unwrap_or("github");
+            login_with_device_flow(&server_url, provider, global_config).await
+        }
+        LoginMethod::Token => login_with_token(&server_url, global_config).await,
+        LoginMethod::Password => login_with_credentials(&server_url, username, global_config).await,
     }
 }
 
-/// Where to log in: `--server`, else the current context's gateway, else its
-/// server when that is a remote (`https://`) one, else ORCHER Cloud.
-fn login_url(server: Option<&str>, config: &Config) -> Result<Url> {
+/// Where to log in: `--server`, else the current context. An API key is
+/// checked against the context's engine (`server`); password and device
+/// login go to its gateway (`api`), or to its server when that is a remote
+/// (`https://`) one, never to a local gRPC port. With none of these there is
+/// no default address to fall back on, so it says what to pass.
+fn login_url(server: Option<&str>, method: LoginMethod, config: &Config) -> Result<Url> {
     let current = config.contexts.get(&config.current_context);
+    let from_context = current.and_then(|c| match method {
+        LoginMethod::Token => Some(c.server.clone()),
+        LoginMethod::Password | LoginMethod::Device => c
+            .api
+            .clone()
+            .or_else(|| Some(c.server.clone()).filter(|s| s.starts_with("https://"))),
+    });
     let chosen = server
         .map(str::to_string)
-        .or_else(|| current.and_then(|c| c.api.clone()))
-        .or_else(|| {
-            current
-                .map(|c| c.server.clone())
-                .filter(|s| s.starts_with("https://"))
-        })
-        .unwrap_or_else(crate::constants::cloud_url);
+        .or(from_context)
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| CliError::Config {
+            message: match method {
+                LoginMethod::Token => format!(
+                    "No server to log in to: the current context '{}' does not exist. \
+                     Pass --server <engine address>, or choose a context with \
+                     `orcher config use-context <name>`.",
+                    config.current_context
+                ),
+                LoginMethod::Password | LoginMethod::Device => format!(
+                    "No server to log in to: the current context '{}' has no gateway. \
+                     Pass --server <gateway address>.",
+                    config.current_context
+                ),
+            },
+            source: None,
+        })?;
     Url::parse(&chosen).map_err(|e| CliError::Config {
         message: format!("Invalid server URL '{}': {}", chosen, e),
         source: Some(Box::new(e)),
@@ -236,7 +269,8 @@ async fn login_with_token(server_url: &Url, global_config: &GlobalConfig) -> Res
         server_url.as_str(),
         &token,
     )
-    .await?;
+    .await
+    .map_err(unreachable_engine)?;
     client
         .list_namespaces(1, 0)
         .await
@@ -250,6 +284,21 @@ async fn login_with_token(server_url: &Url, global_config: &GlobalConfig) -> Res
         println!("✓ Logged in; using context '{}'", context_name);
     }
     Ok(())
+}
+
+/// The engine to log in to did not answer, most often because none runs at
+/// the context's default address: say how to name another one.
+fn unreachable_engine(e: CliError) -> CliError {
+    match e {
+        CliError::Network { message, source } => CliError::Network {
+            message: format!(
+                "{message}. Is an engine running there? \
+                 Pass --server <engine address> to log in to another one."
+            ),
+            source,
+        },
+        other => other,
+    }
 }
 
 /// Login with username and password
@@ -649,21 +698,18 @@ mod tests {
         config
     }
 
-    /// A login goes to --server, else the context's gateway, else a remote
-    /// context server, else ORCHER Cloud; never to a local gRPC port, which
-    /// the earlier version joined login paths onto.
+    /// A password or device login goes to --server, else the context's
+    /// gateway, else a remote context server; never to a local gRPC port,
+    /// which the earlier version joined login paths onto, and never to a
+    /// built-in address: with none of these it says to pass --server.
     #[test]
-    fn login_goes_to_the_gateway() {
+    fn password_login_goes_to_the_gateway() {
+        let pw = LoginMethod::Password;
         let local = config_with("local", context("http://localhost:50051", None));
+        let err = login_url(None, pw, &local).unwrap_err().to_string();
+        assert!(err.contains("--server"), "{err}");
         assert_eq!(
-            login_url(None, &local)
-                .unwrap()
-                .as_str()
-                .trim_end_matches('/'),
-            crate::constants::cloud_url()
-        );
-        assert_eq!(
-            login_url(Some("https://gw.example.com"), &local)
+            login_url(Some("https://gw.example.com"), pw, &local)
                 .unwrap()
                 .as_str(),
             "https://gw.example.com/"
@@ -673,14 +719,72 @@ mod tests {
             context("https://engine.example.com", Some("https://gw.example.com")),
         );
         assert_eq!(
-            login_url(None, &split).unwrap().as_str(),
+            login_url(None, pw, &split).unwrap().as_str(),
             "https://gw.example.com/"
         );
         let remote = config_with("prod", context("https://engine.example.com", None));
         assert_eq!(
-            login_url(None, &remote).unwrap().as_str(),
+            login_url(None, LoginMethod::Device, &remote)
+                .unwrap()
+                .as_str(),
             "https://engine.example.com/"
         );
+    }
+
+    /// An API key is checked by the engine the context's commands go to,
+    /// local or remote, not by its gateway.
+    #[test]
+    fn token_login_goes_to_the_contexts_engine() {
+        let tok = LoginMethod::Token;
+        let local = config_with("local", context("http://localhost:50051", None));
+        assert_eq!(
+            login_url(None, tok, &local).unwrap().as_str(),
+            "http://localhost:50051/"
+        );
+        let split = config_with(
+            "prod",
+            context("https://engine.example.com", Some("https://gw.example.com")),
+        );
+        assert_eq!(
+            login_url(None, tok, &split).unwrap().as_str(),
+            "https://engine.example.com/"
+        );
+        assert_eq!(
+            login_url(Some("http://10.0.0.5:50051"), tok, &split)
+                .unwrap()
+                .as_str(),
+            "http://10.0.0.5:50051/"
+        );
+    }
+
+    /// An engine that does not answer gets a hint naming --server.
+    #[test]
+    fn an_unreachable_engine_names_server() {
+        let err = unreachable_engine(CliError::network("Failed to connect")).to_string();
+        assert!(err.contains("Failed to connect"), "{err}");
+        assert!(err.contains("--server"), "{err}");
+        let other = unreachable_engine(CliError::invalid_input("x")).to_string();
+        assert!(!other.contains("--server"), "{other}");
+    }
+
+    /// With no --server and no current context there is no address to try:
+    /// it says what to pass instead of resolving a default host.
+    #[test]
+    fn login_without_a_server_says_what_to_pass() {
+        let config = Config {
+            current_context: "gone".into(),
+            ..Config::default()
+        };
+        for method in [
+            LoginMethod::Token,
+            LoginMethod::Password,
+            LoginMethod::Device,
+        ] {
+            let err = login_url(None, method, &config).unwrap_err().to_string();
+            assert!(err.contains("No server to log in to"), "{err}");
+            assert!(err.contains("--server"), "{err}");
+            assert!(!err.contains("orcher.io"), "{err}");
+        }
     }
 
     /// Logging in makes the context current, so the next command goes there.

@@ -171,10 +171,7 @@ EXAMPLES:
         action: ConfigCommands,
     },
 
-    // Hidden from help while ORCHER Cloud, which its login is for, is not
-    // available; it still runs, and showing it again is removing `hide`.
-    /// Manage authentication
-    #[command(hide = true)]
+    /// Log in to an engine that requires an API key
     Auth {
         #[command(subcommand)]
         action: AuthCommands,
@@ -216,19 +213,52 @@ mod tests {
         Cli::command().debug_assert();
     }
 
-    /// ORCHER Cloud is not available, so help neither names it nor lists
-    /// `auth`, whose login is for it; the command itself still runs.
+    /// Help does not name ORCHER Cloud, which is not available; it lists
+    /// `auth`, whose API-key login works against any engine.
     #[test]
-    fn help_does_not_offer_cloud() {
+    fn help_offers_auth_but_not_cloud() {
         let help = Cli::command().render_long_help().to_string();
         assert!(!help.to_lowercase().contains("cloud"), "{help}");
         assert!(
-            !help.lines().any(|l| l.trim_start().starts_with("auth ")),
+            help.lines().any(|l| l.trim_start().starts_with("auth ")),
             "{help}"
         );
+    }
 
-        let parsed = Cli::try_parse_from(["orcher", "auth", "login", "--token"]).unwrap();
-        assert!(matches!(parsed.command, Commands::Auth { .. }));
+    /// `auth login` offers an API key only: password and device login need
+    /// a hosted gateway, so they are hidden, though they still parse.
+    #[test]
+    fn auth_login_help_offers_only_the_token() {
+        let mut cmd = Cli::command();
+        let login = cmd
+            .find_subcommand_mut("auth")
+            .and_then(|a| a.find_subcommand_mut("login"))
+            .unwrap();
+        let help = login.render_long_help().to_string();
+        assert!(help.contains("--token"), "{help}");
+        assert!(help.contains("--server"), "{help}");
+        for hidden in ["--password", "--device", "--provider", "--username"] {
+            assert!(!help.contains(hidden), "{hidden} in {help}");
+        }
+        assert!(!help.to_lowercase().contains("cloud"), "{help}");
+
+        for args in [
+            &["orcher", "auth", "login"][..],
+            &["orcher", "auth", "login", "--token"],
+            &["orcher", "auth", "login", "--password", "-u", "ada"],
+            &[
+                "orcher",
+                "auth",
+                "login",
+                "--device",
+                "--provider",
+                "github",
+            ],
+        ] {
+            let parsed = Cli::try_parse_from(args).unwrap();
+            assert!(matches!(parsed.command, Commands::Auth { .. }));
+        }
+        assert!(Cli::try_parse_from(["orcher", "auth", "login", "--token", "--device"]).is_err());
     }
 
     /// A subcommand flag sharing an id with a global one parses as the wrong
