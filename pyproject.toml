@@ -9,7 +9,7 @@ build-backend = "maturin"
 
 [project]
 name = "orcher"
-description = "The ORCHER command-line interface: run an engine, start and inspect workflows, on your machine or in ORCHER Cloud"
+description = "The ORCHER command-line interface: run an engine, start and inspect workflows, on your machine or a self-hosted server"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.8"

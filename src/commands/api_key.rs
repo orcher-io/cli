@@ -222,9 +222,6 @@ async fn send(request: reqwest::RequestBuilder) -> Result<Value> {
             message,
             path: None,
         },
-        404 => CliError::internal(format!(
-            "{message}. If this is a cloud deployment, manage its keys in the console"
-        )),
         _ => CliError::internal(message),
     })
 }

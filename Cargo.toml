@@ -4,7 +4,7 @@ version = "0.1.6"
 edition = "2021"
 rust-version = "1.80"
 license = "Apache-2.0"
-description = "The ORCHER command-line interface: run an engine, start and inspect workflows, on your machine or in ORCHER Cloud"
+description = "The ORCHER command-line interface: run an engine, start and inspect workflows, on your machine or a self-hosted server"
 repository = "https://github.com/orcher-io/cli"
 homepage = "https://github.com/orcher-io"
 readme = "README.md"
@@ -34,7 +34,7 @@ futures = "0.3"
 clap = { version = "4.5", features = ["derive", "env"] }
 clap_complete = "4.5"
 
-# HTTP, for an ORCHER Cloud gateway: login, batch operations, log streaming.
+# HTTP, for the REST API: API keys, batch operations, log streaming, login.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 reqwest-eventsource = "0.6"
 
