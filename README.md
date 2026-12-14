@@ -101,6 +101,7 @@ orcher logs order-1001 --follow            # its log, until it ends
 | `orcher queue list\|stats` | Workflows by task queue |
 | `orcher namespace ...` | `list`, `get`, `create`, `update`, `deprecate`, `delete` |
 | `orcher api-key create\|list\|get\|revoke` | The engine's API keys: issue one with `--scope` (printed once), list, revoke at once |
+| `orcher auth login\|status\|logout` | Log in to an engine that requires an API key (`--server`, else the current context's): the key is checked, then kept in the OS keychain for that context |
 | `orcher batch ...` | Cancel, terminate, signal or reset many workflows at once, over the REST API |
 | `orcher config ...` | Contexts: `get-contexts`, `use-context`, `set-context`, `view`, `test-connection` |
 | `orcher new python\|typescript\|rust <name>` | A new project on the published SDK: a workflow, a task, a worker, a starter and an end-to-end test |
