@@ -15,7 +15,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// The engine release run unless another is asked for.
-pub const DEFAULT_ENGINE_VERSION: &str = "0.7.7";
+pub const DEFAULT_ENGINE_VERSION: &str = "0.7.9";
 pub const ENGINE_REPOSITORY: &str = "ghcr.io/orcher-io/orcher";
 const POSTGRES_IMAGE: &str = "postgres:17-alpine";
 
@@ -362,15 +362,24 @@ pub fn print_started(opts: &EngineOptions, dashboard: Option<&str>) {
         eprintln!("\nThis engine serves no dashboard: engines from 0.7.0 do.");
     }
     if opts.grpc_port != ENGINE_GRPC_PORT {
-        eprintln!(
-            "\nPoint the CLI and your workers at it:\n  export ORCHER_SERVER=http://localhost:{}",
-            opts.grpc_port
-        );
+        eprintln!("\n{}", point_at(opts.grpc_port));
     }
     eprintln!(
         "\n{}",
         style("The engine is open source under the Apache License 2.0.").dim()
     );
+}
+
+/// How to point the CLI and workers at an engine on another gRPC port. The
+/// CLI and the projects `orcher new` makes read `ORCHER_SERVER`; the
+/// quickstart's workers read `ORCHER_URL`.
+fn point_at(grpc_port: u16) -> String {
+    let url = format!("http://localhost:{grpc_port}");
+    format!(
+        "Point the CLI and your workers at it:\n  \
+         export ORCHER_SERVER={url}   # the CLI, and projects from `orcher new`\n  \
+         export ORCHER_URL={url}      # the quickstart's workers"
+    )
 }
 
 /// The `docker create` arguments for the engine container.
@@ -740,6 +749,21 @@ pub fn docker_available() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The quickstart's workers read `ORCHER_URL`, not `ORCHER_SERVER`: told
+    /// only the one, they kept dialing the default port.
+    #[test]
+    fn another_port_names_both_variables() {
+        let hint = point_at(50061);
+        assert!(
+            hint.contains("export ORCHER_SERVER=http://localhost:50061"),
+            "{hint}"
+        );
+        assert!(
+            hint.contains("export ORCHER_URL=http://localhost:50061"),
+            "{hint}"
+        );
+    }
 
     fn options() -> EngineOptions {
         EngineOptions {

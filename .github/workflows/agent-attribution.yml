@@ -1,0 +1,15 @@
+name: Agent attribution
+
+# Fails a pull request whose commits or description credit a coding agent.
+# The check lives in orcher-io/.github; "edited" re-runs it when the
+# description changes. It uses no secrets, so it runs for forks too.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  agent-attribution:
+    uses: orcher-io/.github/.github/workflows/agent-attribution.yml@62a919ee3e9bf3ec5e009f2906bc3df960365fc1
