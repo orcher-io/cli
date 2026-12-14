@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.7](https://github.com/orcher-io/cli/compare/v0.1.6...v0.1.7) (2026-12-14)
+
+
+### Bug Fixes
+
+* **auth:** show auth again, with API-key login only ([#53](https://github.com/orcher-io/cli/issues/53)) ([0eebc0a](https://github.com/orcher-io/cli/commit/0eebc0aeefa3b22fb93959acc8764e65366458db)), closes [#52](https://github.com/orcher-io/cli/issues/52)
+* **dev:** name ORCHER_URL too when the engine is on another port ([#50](https://github.com/orcher-io/cli/issues/50)) ([d503657](https://github.com/orcher-io/cli/commit/d50365711634763063dc7f3b0e5b9d0a485fb889)), closes [#48](https://github.com/orcher-io/cli/issues/48)
+* **server:** say which database server start uses and where it came from ([#40](https://github.com/orcher-io/cli/issues/40)) ([f788835](https://github.com/orcher-io/cli/commit/f78883501f2187bc903138114e0e2e7608596acf)), closes [#33](https://github.com/orcher-io/cli/issues/33)
+* stop advertising ORCHER Cloud, which is not available yet ([#49](https://github.com/orcher-io/cli/issues/49)) ([6679015](https://github.com/orcher-io/cli/commit/667901519e908adaa8412a8aeda4007cfa9d2ea0)), closes [#47](https://github.com/orcher-io/cli/issues/47)
+
 ## [0.1.6](https://github.com/orcher-io/cli/compare/v0.1.5...v0.1.6) (2026-11-28)
 
 
