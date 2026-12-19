@@ -26,6 +26,7 @@ use orcher_proto::{
     GetExecutionLogsRequest,
     GetExecutionLogsResponse,
     GetNamespaceRequest,
+    GetReplayActivationRequest,
     GetTaskExecutionsRequest,
     GetTaskExecutionsResponse,
     GetWorkflowResultRequest,
@@ -36,6 +37,7 @@ use orcher_proto::{
     ListWorkflowsRequest,
     ListWorkflowsResponse,
     NamespaceInfo,
+    PollWorkflowExecutionResponse,
     QueryWorkflowRequest,
     QueryWorkflowResponse,
     SearchWorkflowsRequest,
@@ -45,6 +47,7 @@ use orcher_proto::{
     StartWorkflowResponse,
     TerminateWorkflowRequest,
     UpdateNamespaceRequest,
+    WorkflowExecutionStatus,
 };
 use std::time::Duration;
 use tonic::metadata::MetadataValue;
@@ -738,6 +741,74 @@ impl OrcherGrpcClient {
             })?;
 
         Ok(response.into_inner())
+    }
+
+    /// List workflow executions that have not ended (running or pending),
+    /// optionally of one type or on one task queue.
+    pub async fn list_open_workflows(
+        &mut self,
+        workflow_type: Option<&str>,
+        task_queue: Option<&str>,
+        page_size: i32,
+        page_token: Option<Vec<u8>>,
+    ) -> Result<ListWorkflowsResponse> {
+        let request = ListWorkflowsRequest {
+            namespace: self.namespace.clone(),
+            workflow_type: workflow_type.unwrap_or_default().to_string(),
+            task_queue: task_queue.unwrap_or_default().to_string(),
+            status_filter: vec![
+                WorkflowExecutionStatus::Running as i32,
+                WorkflowExecutionStatus::Pending as i32,
+            ],
+            page_size,
+            next_page_token: page_token.unwrap_or_default(),
+            ..Default::default()
+        };
+
+        let response = self
+            .query_client
+            .list_workflows(request)
+            .await
+            .map_err(|e| CliError::Api {
+                status: e.code() as u16,
+                message: format!("Failed to list workflows: {}", e.message()),
+                endpoint: Some("QueryService.ListWorkflows".to_string()),
+            })?;
+
+        Ok(response.into_inner())
+    }
+
+    /// The activation a worker would be sent for a run, with its whole
+    /// journal and no claim: what a replay against workflow code takes.
+    pub async fn get_replay_activation(
+        &mut self,
+        workflow_id: &str,
+        execution_id: Option<&str>,
+    ) -> Result<PollWorkflowExecutionResponse> {
+        let request = GetReplayActivationRequest {
+            namespace: self.namespace.clone(),
+            workflow_id: workflow_id.to_string(),
+            execution_id: execution_id.unwrap_or_default().to_string(),
+        };
+
+        let response = self
+            .query_client
+            .get_replay_activation(request)
+            .await
+            .map_err(|e| CliError::Api {
+                status: e.code() as u16,
+                message: format!("Failed to get replay activation: {}", e.message()),
+                endpoint: Some("QueryService.GetReplayActivation".to_string()),
+            })?;
+
+        response
+            .into_inner()
+            .activation
+            .ok_or_else(|| CliError::Api {
+                status: 500,
+                message: "The server answered without an activation".to_string(),
+                endpoint: Some("QueryService.GetReplayActivation".to_string()),
+            })
     }
 
     /// Describe a workflow execution (detailed info)
