@@ -20,7 +20,8 @@ EXAMPLES:
   orcher workflow list -o json                Machine-readable output
   orcher workflow get <workflow-id> --full    Full details incl. pending work
   orcher workflow cancel <workflow-id>        Request cancellation
-  orcher workflow history <workflow-id>       Show the execution journal")]
+  orcher workflow history <workflow-id>       Show the execution journal
+  orcher workflow export --out histories      Save open runs for replay tests")]
 pub struct WorkflowCommand {
     #[command(subcommand)]
     pub action: WorkflowCommands,
@@ -184,6 +185,44 @@ pub enum WorkflowCommands {
         force: bool,
     },
 
+    /// Save runs' histories to a directory, for replaying them against
+    /// changed workflow code in tests
+    #[command(after_help = "\
+Each run is written as the activation a worker would be sent for it, with its
+whole journal, in the layout the SDKs' replay helpers and ORCHER_RECORD_ACTIVATIONS
+use: <out>/<workflow>/<run>/0-activation.pb. Histories hold the runs' inputs and
+results: keep the directory wherever that data may be stored.
+
+EXAMPLES:
+  orcher workflow export                         Every open run, into ./histories
+  orcher workflow export --type checkout         Open runs of one workflow type
+  orcher workflow export order-1001 order-1002   These workflows' latest runs")]
+    Export {
+        /// Workflow ids to export (their latest runs). Without any, every
+        /// open run that matches --type and --task-queue.
+        workflow_ids: Vec<String>,
+
+        /// The directory to write into; created when missing
+        #[arg(short = 'd', long = "out", default_value = "histories")]
+        out: std::path::PathBuf,
+
+        /// Only open runs of this workflow type
+        #[arg(long = "type", conflicts_with = "workflow_ids")]
+        workflow_type: Option<String>,
+
+        /// Only open runs on this task queue
+        #[arg(long = "task-queue", conflicts_with = "workflow_ids")]
+        task_queue: Option<String>,
+
+        /// The most open runs to export
+        #[arg(
+            long = "limit",
+            default_value = "1000",
+            conflicts_with = "workflow_ids"
+        )]
+        limit: usize,
+    },
+
     /// Send an event to a running workflow
     Event {
         /// Workflow execution ID
@@ -300,6 +339,23 @@ pub async fn execute(cmd: WorkflowCommand, global_config: &GlobalConfig) -> Resu
             reason,
             force,
         } => terminate_workflow(workflow_id, execution_id, reason, force, global_config).await,
+        WorkflowCommands::Export {
+            workflow_ids,
+            out,
+            workflow_type,
+            task_queue,
+            limit,
+        } => {
+            export_workflows(
+                workflow_ids,
+                out,
+                workflow_type,
+                task_queue,
+                limit,
+                global_config,
+            )
+            .await
+        }
         WorkflowCommands::Event {
             workflow_id,
             event_name,
@@ -664,6 +720,119 @@ async fn cancel_workflow(
 }
 
 /// Get workflow execution journal
+/// Export runs' replay activations into `out`, one directory per run.
+async fn export_workflows(
+    workflow_ids: Vec<String>,
+    out: std::path::PathBuf,
+    workflow_type: Option<String>,
+    task_queue: Option<String>,
+    limit: usize,
+    global_config: &GlobalConfig,
+) -> Result<()> {
+    use orcher_proto::prost::Message;
+
+    let mut client = crate::client::connection::connect_grpc(global_config).await?;
+
+    // The runs to export: those named, or every open run that matches.
+    let named = !workflow_ids.is_empty();
+    let mut runs: Vec<(String, Option<String>)> = workflow_ids
+        .into_iter()
+        .map(|workflow_id| (workflow_id, None))
+        .collect();
+    if !named {
+        let mut token = None;
+        while runs.len() < limit {
+            let page_size = (limit - runs.len()).min(100) as i32;
+            let page = client
+                .list_open_workflows(
+                    workflow_type.as_deref(),
+                    task_queue.as_deref(),
+                    page_size,
+                    token,
+                )
+                .await?;
+            runs.extend(
+                page.executions
+                    .into_iter()
+                    .map(|run| (run.workflow_id, Some(run.execution_id))),
+            );
+            if page.next_page_token.is_empty() {
+                break;
+            }
+            token = Some(page.next_page_token);
+        }
+        runs.truncate(limit);
+    }
+
+    let mut written = Vec::new();
+    for (workflow_id, execution_id) in &runs {
+        let activation = client
+            .get_replay_activation(workflow_id, execution_id.as_deref())
+            .await?;
+        let file = activation_path(&out, &activation.workflow_id, &activation.execution_id);
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&file, activation.encode_to_vec())?;
+        written.push(serde_json::json!({
+            "workflowId": workflow_id,
+            "workflowType": activation.workflow_type,
+            "executionId": activation.execution_id,
+            "journalEntries": activation.journal.len(),
+            "file": file.display().to_string(),
+        }));
+    }
+
+    let items = serde_json::Value::Array(written);
+    if let Some(output) = render::structured(&global_config.output_format, &items) {
+        println!("{}", output?);
+        return Ok(());
+    }
+    if runs.is_empty() {
+        println!("{}", style("No open runs to export").yellow());
+        return Ok(());
+    }
+    println!(
+        "{} Exported {} run{} to {}",
+        style("✓").green(),
+        runs.len(),
+        if runs.len() == 1 { "" } else { "s" },
+        out.display()
+    );
+    Ok(())
+}
+
+/// Where a run's activation goes under `out`: the layout of
+/// `ORCHER_RECORD_ACTIVATIONS`, which the SDKs' replay helpers read.
+fn activation_path(
+    out: &std::path::Path,
+    workflow_id: &str,
+    execution_id: &str,
+) -> std::path::PathBuf {
+    out.join(path_safe(workflow_id))
+        .join(path_safe(execution_id))
+        .join("0-activation.pb")
+}
+
+/// `id` with every character a file name may not safely hold replaced, as
+/// the recorder names its directories.
+fn path_safe(id: &str) -> String {
+    let safe: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    match safe.as_str() {
+        "" | "." | ".." => format!("_{safe}"),
+        _ => safe,
+    }
+}
+
 async fn get_workflow_history(
     workflow_id: String,
     execution_id: Option<String>,
@@ -1059,6 +1228,34 @@ fn parse_wait(value: &str) -> std::result::Result<Duration, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An exported run lands where the recorder would have written it, so
+    /// the SDKs' replay helpers read exports and recordings alike.
+    #[test]
+    fn an_exported_run_lands_in_the_recorders_layout() {
+        let path = activation_path(
+            std::path::Path::new("histories"),
+            "5b1c0f3e-0000-4000-8000-000000000001",
+            "exec_1",
+        );
+        assert_eq!(
+            path,
+            std::path::Path::new("histories")
+                .join("5b1c0f3e-0000-4000-8000-000000000001")
+                .join("exec_1")
+                .join("0-activation.pb")
+        );
+    }
+
+    /// An id never names a directory outside the export, or none at all.
+    #[test]
+    fn an_id_cannot_leave_the_export_directory() {
+        assert_eq!(path_safe("../../etc"), ".._.._etc");
+        assert_eq!(path_safe("a/b c"), "a_b_c");
+        assert_eq!(path_safe(".."), "_..");
+        assert_eq!(path_safe("."), "_.");
+        assert_eq!(path_safe(""), "_");
+    }
 
     #[test]
     fn waits_take_seconds_or_durations() {
