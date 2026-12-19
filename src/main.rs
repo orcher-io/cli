@@ -91,6 +91,7 @@ async fn main() {
         Commands::Namespace(cmd) => commands::namespace::execute(cmd, &global_config).await,
         Commands::Server(cmd) => commands::server::execute(cmd, &global_config).await,
         Commands::Queue(cmd) => commands::queue::execute(cmd, &global_config).await,
+        Commands::Release(cmd) => commands::release::execute(cmd, &global_config).await,
         Commands::Logs {
             resource,
             follow,

@@ -101,6 +101,10 @@ pub enum Commands {
     #[command(aliases = ["q"])]
     Queue(commands::queue::QueueCommand),
 
+    /// Check a release against a queue's open runs, and promote it
+    #[command(aliases = ["rel"])]
+    Release(commands::release::ReleaseCommand),
+
     /// Show logs for workflows or tasks
     Logs {
         /// Resource type and name (e.g., workflow/my-workflow)

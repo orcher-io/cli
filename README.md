@@ -99,6 +99,7 @@ orcher logs order-1001 --follow            # its log, until it ends
 | `orcher logs <id>` | A workflow's log; `--follow` until it ends, `--journal` or `--tasks` for the other views |
 | `orcher status` | A dashboard: where the CLI points, what answers, and workflow counts |
 | `orcher queue list\|stats` | Workflows by task queue |
+| `orcher release check\|report\|promote\|current` | Check a release against a queue's open runs, then make it the one new runs bind to |
 | `orcher namespace ...` | `list`, `get`, `create`, `update`, `deprecate`, `delete` |
 | `orcher api-key create\|list\|get\|revoke` | The engine's API keys: issue one with `--scope` (printed once), list, revoke at once |
 | `orcher auth login\|status\|logout` | Log in to an engine that requires an API key (`--server`, else the current context's): the key is checked, then kept in the OS keychain for that context |
