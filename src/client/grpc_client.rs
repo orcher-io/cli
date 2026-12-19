@@ -11,6 +11,8 @@ use orcher_proto::{
     namespace_service_client::NamespaceServiceClient,
     // QueryService client
     query_service_client::QueryServiceClient,
+    // ReleaseService client
+    release_service_client::ReleaseServiceClient,
     // WorkflowService client
     workflow_service_client::WorkflowServiceClient,
     // Request/Response types
@@ -307,6 +309,8 @@ pub struct OrcherGrpcClient {
     actor_client: ActorServiceClient<InterceptedService>,
     /// NamespaceService client for namespace management
     namespace_client: NamespaceServiceClient<InterceptedService>,
+    /// ReleaseService client: current releases and release checks
+    release_client: ReleaseServiceClient<InterceptedService>,
     /// Default namespace
     namespace: String,
     /// Whether client is authenticated
@@ -351,7 +355,11 @@ impl OrcherGrpcClient {
                 channel.clone(),
                 interceptor.clone(),
             ),
-            namespace_client: NamespaceServiceClient::with_interceptor(channel, interceptor),
+            namespace_client: NamespaceServiceClient::with_interceptor(
+                channel.clone(),
+                interceptor.clone(),
+            ),
+            release_client: ReleaseServiceClient::with_interceptor(channel, interceptor),
             namespace: "default".to_string(),
             authenticated: true,
         })
@@ -415,7 +423,11 @@ impl OrcherGrpcClient {
                 channel.clone(),
                 interceptor.clone(),
             ),
-            namespace_client: NamespaceServiceClient::with_interceptor(channel, interceptor),
+            namespace_client: NamespaceServiceClient::with_interceptor(
+                channel.clone(),
+                interceptor.clone(),
+            ),
+            release_client: ReleaseServiceClient::with_interceptor(channel, interceptor),
             namespace: namespace.to_string(),
             authenticated,
         })
@@ -1119,6 +1131,101 @@ impl OrcherGrpcClient {
             })?;
 
         Ok(())
+    }
+
+    // =========================================================================
+    // ReleaseService Operations
+    // =========================================================================
+
+    /// The release new runs on `task_queue` bind to; `None` when any may
+    /// take new work.
+    pub async fn get_current_release(&mut self, task_queue: &str) -> Result<Option<String>> {
+        let request = orcher_proto::GetCurrentReleaseRequest {
+            namespace: self.namespace.clone(),
+            task_queue: task_queue.to_string(),
+        };
+        let response = self
+            .release_client
+            .get_current_release(request)
+            .await
+            .map_err(|e| release_error(e, "read the current release", "GetCurrentRelease"))?;
+        Ok(Some(response.into_inner().version_id).filter(|v| !v.is_empty()))
+    }
+
+    /// Make `version_id` the release new runs on `task_queue` bind to;
+    /// `None` clears it. Returns the current release as stored.
+    pub async fn set_current_release(
+        &mut self,
+        task_queue: &str,
+        version_id: Option<&str>,
+    ) -> Result<Option<String>> {
+        let request = orcher_proto::SetCurrentReleaseRequest {
+            namespace: self.namespace.clone(),
+            task_queue: task_queue.to_string(),
+            version_id: version_id.unwrap_or_default().to_string(),
+        };
+        let response = self
+            .release_client
+            .set_current_release(request)
+            .await
+            .map_err(|e| release_error(e, "set the current release", "SetCurrentRelease"))?;
+        Ok(Some(response.into_inner().version_id).filter(|v| !v.is_empty()))
+    }
+
+    /// Begin a check of `version_id` against the open runs on `task_queue`;
+    /// `sample` checks that many, picked at random.
+    pub async fn start_release_check(
+        &mut self,
+        task_queue: &str,
+        version_id: &str,
+        sample: Option<u32>,
+    ) -> Result<orcher_proto::StartReleaseCheckResponse> {
+        let request = orcher_proto::StartReleaseCheckRequest {
+            namespace: self.namespace.clone(),
+            task_queue: task_queue.to_string(),
+            version_id: version_id.to_string(),
+            sample: sample.unwrap_or(0),
+        };
+        let response = self
+            .release_client
+            .start_release_check(request)
+            .await
+            .map_err(|e| release_error(e, "start a release check", "StartReleaseCheck"))?;
+        Ok(response.into_inner())
+    }
+
+    /// The latest check of `version_id` on `task_queue`; `None` when the
+    /// release was never checked there.
+    pub async fn get_release_check(
+        &mut self,
+        task_queue: &str,
+        version_id: &str,
+    ) -> Result<Option<orcher_proto::ReleaseCheck>> {
+        let request = orcher_proto::GetReleaseCheckRequest {
+            namespace: self.namespace.clone(),
+            task_queue: task_queue.to_string(),
+            version_id: version_id.to_string(),
+        };
+        match self.release_client.get_release_check(request).await {
+            Ok(response) => Ok(response.into_inner().check),
+            Err(e) if e.code() == tonic::Code::NotFound => Ok(None),
+            Err(e) => Err(release_error(e, "read a release check", "GetReleaseCheck")),
+        }
+    }
+}
+
+/// A release call's failure. An engine without the release service answers
+/// `Unimplemented`: said plainly, since upgrading the engine is the fix.
+fn release_error(status: tonic::Status, what: &str, method: &str) -> CliError {
+    let message = if status.code() == tonic::Code::Unimplemented {
+        format!("Failed to {what}: this engine has no release service; upgrade it to a version that has one")
+    } else {
+        format!("Failed to {what}: {}", status.message())
+    };
+    CliError::Api {
+        status: status.code() as u16,
+        message,
+        endpoint: Some(format!("ReleaseService.{method}")),
     }
 }
 
