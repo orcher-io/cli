@@ -230,7 +230,10 @@ async fn promote(
     if !blockers.is_empty() {
         if !force {
             return Err(CliError::validation(
-                format!("not promoting {version} on {queue} (--force promotes anyway)"),
+                format!(
+                    "not promoting {version} on {queue}: {} (--force promotes anyway)",
+                    blockers.join("; ")
+                ),
                 blockers,
             ));
         }
@@ -468,19 +471,21 @@ fn render_check(check: &ReleaseCheck) -> String {
                     render::or_dash(&d.step_id),
                     render::or_dash(&d.expected),
                     render::or_dash(&d.actual),
-                    render::or_dash(&d.description),
                 ]
             })
             .collect();
         out.push_str(&render::table(
-            &["TYPE", "RUNS", "KIND", "STEP", "EXPECTED", "ACTUAL", "WHY"],
+            &["TYPE", "RUNS", "KIND", "STEP", "EXPECTED", "ACTUAL"],
             rows,
         ));
         out.push('\n');
         for group in &check.divergences {
+            let d = group.divergence.clone().unwrap_or_default();
             out.push_str(&format!(
-                "  {} e.g. {}\n",
-                style(&group.workflow_type).dim(),
+                "\n  {} at {}: {}\n    e.g. {}\n",
+                style(&group.workflow_type).bold(),
+                render::or_dash(&d.step_id),
+                render::or_dash(&d.description),
                 group.example_execution_ids.join(", ")
             ));
         }
@@ -623,6 +628,7 @@ mod tests {
         assert!(text.contains("5 replay   2 diverged"), "{text}");
         assert!(text.contains("charge"));
         assert!(text.contains("reserve"));
+        assert!(text.contains("order at 3: the code schedules a different task"));
         assert!(text.contains("e.g. run-a, run-b"));
         assert!(text.contains("new-pricing"));
         assert!(text.contains("not safe"));
