@@ -119,8 +119,9 @@ pub fn lines(refusal: &ActivationRefusal) -> Vec<String> {
         lines.push(format!("Last by:      {by}"));
     }
     lines.push(
-        "To unblock:   deploy the release that recorded the run, or one that replays it \
-         (`orcher release check` tells you which runs a release replays)"
+        "To unblock:   run code that replays this history: roll back to the code that \
+         recorded it, or guard the change with `patched`. `orcher release check` shows which \
+         runs a release replays."
             .to_string(),
     );
     lines
