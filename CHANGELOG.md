@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.8](https://github.com/orcher-io/cli/compare/v0.1.7...v0.1.8) (2026-12-20)
+
+
+### Features
+
+* export open runs for replay tests with orcher workflow export ([#55](https://github.com/orcher-io/cli/issues/55)) ([ae4cb3b](https://github.com/orcher-io/cli/commit/ae4cb3bc676e1926c474a5d61965d66c71cc7520))
+* show a run that workers refuse as blocked ([#58](https://github.com/orcher-io/cli/issues/58)) ([96b03f1](https://github.com/orcher-io/cli/commit/96b03f1e59bc530b41af384f7c89eabe4f55372c))
+
 ## [0.1.7](https://github.com/orcher-io/cli/compare/v0.1.6...v0.1.7) (2026-12-14)
 
 
