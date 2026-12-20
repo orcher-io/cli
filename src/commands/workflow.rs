@@ -454,6 +454,7 @@ async fn list_workflows(
                     "type": wf.workflow_type,
                     "status": status_to_string(wf.status),
                     "startedAt": wf.start_time.as_ref().map(|t| t.seconds),
+                    "blocked": wf.refusal.as_ref().map(super::refusal::json),
                 })
             })
             .collect(),
@@ -489,7 +490,7 @@ async fn list_workflows(
             vec![
                 id,
                 render::or_dash(&wf.workflow_type),
-                render::status_cell(wf.status),
+                super::refusal::status_cell(wf.status, wf.refusal.as_ref()),
                 started,
             ]
         })
@@ -515,6 +516,17 @@ async fn list_workflows(
     println!("  {}{}", style(count).dim(), style(hint).dim());
     if has_more {
         println!("  {}", style("more available — raise --limit").dim());
+    }
+    let blocked = workflows.iter().filter(|wf| wf.refusal.is_some()).count();
+    if blocked > 0 {
+        println!(
+            "  {}",
+            style(format!(
+                "{blocked} blocked: workers' code does not replay {} — `orcher workflow get <id>` says where",
+                if blocked == 1 { "it" } else { "them" }
+            ))
+            .red()
+        );
     }
 
     Ok(())
@@ -555,6 +567,7 @@ async fn get_workflow(
             "status": status_to_string(status_response.status),
             "startedAt": status_response.started_at.as_ref().map(|t| t.seconds),
             "completedAt": status_response.completed_at.as_ref().map(|t| t.seconds),
+            "blocked": status_response.refusal.as_ref().map(super::refusal::json),
         });
         match &status_response.outcome {
             Some(orcher_proto::get_workflow_status_response::Outcome::Result(r)) => {
@@ -608,7 +621,16 @@ async fn get_workflow(
         "FAILED" => style(status_str).red().bold(),
         _ => style(status_str).yellow().bold(),
     };
-    println!("  Status:       {}", status_styled);
+    match &status_response.refusal {
+        Some(refusal) => println!(
+            "  Status:       {}  {}",
+            status_styled,
+            style(format!("blocked: {}", super::refusal::summary(refusal)))
+                .red()
+                .bold()
+        ),
+        None => println!("  Status:       {}", status_styled),
+    }
 
     if let Some(started) = &status_response.started_at {
         let dt = Timestamptz::from_second(started.seconds)
@@ -622,6 +644,14 @@ async fn get_workflow(
             .map(|dt| dt.format("%Y-%m-%d %H:%M:%S UTC").to_string())
             .unwrap_or_else(|| "-".to_string());
         println!("  Completed:    {}", dt);
+    }
+
+    if let Some(refusal) = &status_response.refusal {
+        println!();
+        println!("{}", style("Blocked").red().bold());
+        for line in super::refusal::lines(refusal) {
+            println!("  {line}");
+        }
     }
 
     // Show outcome if available

@@ -199,7 +199,13 @@ async fn wait_for_completion(
             let status = get_execution_status(client, workflow_id, execution_id).await?;
 
             // Update spinner message with current progress
-            let message = format!("Running... (status: {})", status.status);
+            let message = match &status.blocked {
+                Some(why) => format!(
+                    "Blocked ({why}): workers' code does not replay this run; \
+                     `orcher workflow get {workflow_id}` says where"
+                ),
+                None => format!("Running... (status: {})", status.status),
+            };
 
             if message != last_status {
                 spinner.set_message(message.clone());
@@ -285,6 +291,7 @@ async fn get_execution_status(
         completed_at,
         result,
         error,
+        blocked: response.refusal.as_ref().map(super::refusal::summary),
     })
 }
 
@@ -422,6 +429,9 @@ struct ExecutionResult {
     completed_at: Option<String>,
     result: Option<Value>,
     error: Option<String>,
+    /// Set while workers refuse the run: what the spinner says instead of
+    /// "running", so a wait on a blocked run is not mistaken for progress.
+    blocked: Option<String>,
 }
 
 #[cfg(test)]
