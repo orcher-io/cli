@@ -1212,6 +1212,67 @@ impl OrcherGrpcClient {
             Err(e) => Err(release_error(e, "read a release check", "GetReleaseCheck")),
         }
     }
+
+    /// The move policy of `task_queue`, and of each workflow type there
+    /// that overrides it.
+    pub async fn get_move_policy(
+        &mut self,
+        task_queue: &str,
+    ) -> Result<orcher_proto::GetMovePolicyResponse> {
+        let request = orcher_proto::GetMovePolicyRequest {
+            namespace: self.namespace.clone(),
+            task_queue: task_queue.to_string(),
+        };
+        let response = self
+            .release_client
+            .get_move_policy(request)
+            .await
+            .map_err(|e| release_error(e, "read the move policy", "GetMovePolicy"))?;
+        Ok(response.into_inner())
+    }
+
+    /// Set the move policy of `task_queue`, or of `workflow_type` there;
+    /// `Unspecified` clears a workflow type's, so the queue's applies.
+    /// Returns the policies as stored.
+    pub async fn set_move_policy(
+        &mut self,
+        task_queue: &str,
+        workflow_type: Option<&str>,
+        policy: orcher_proto::MovePolicy,
+    ) -> Result<orcher_proto::GetMovePolicyResponse> {
+        let request = orcher_proto::SetMovePolicyRequest {
+            namespace: self.namespace.clone(),
+            task_queue: task_queue.to_string(),
+            workflow_type: workflow_type.unwrap_or_default().to_string(),
+            policy: policy as i32,
+        };
+        let response = self
+            .release_client
+            .set_move_policy(request)
+            .await
+            .map_err(|e| release_error(e, "set the move policy", "SetMovePolicy"))?;
+        Ok(response.into_inner().policy.unwrap_or_default())
+    }
+
+    /// Move to `version_id` the open runs on `task_queue` that its latest
+    /// finished check found replay, and whose history has not grown since.
+    pub async fn move_runs(
+        &mut self,
+        task_queue: &str,
+        version_id: &str,
+    ) -> Result<orcher_proto::MoveRunsResponse> {
+        let request = orcher_proto::MoveRunsRequest {
+            namespace: self.namespace.clone(),
+            task_queue: task_queue.to_string(),
+            version_id: version_id.to_string(),
+        };
+        let response = self
+            .release_client
+            .move_runs(request)
+            .await
+            .map_err(|e| release_error(e, "move runs", "MoveRuns"))?;
+        Ok(response.into_inner())
+    }
 }
 
 /// A release call's failure. An engine without the release service answers

@@ -21,7 +21,7 @@ name = "orcher"
 path = "src/main.rs"
 
 [dependencies]
-orcher-proto = "0.26"
+orcher-proto = "0.32"
 
 # gRPC. `tls-native-roots` verifies https:// servers against the operating
 # system's trust store; http:// servers stay plaintext.
@@ -83,3 +83,8 @@ inherits = "release"
 [dev-dependencies]
 # A stand-in HTTP server, for the commands only a cloud gateway serves.
 mockito = "1"
+
+[patch.crates-io]
+# Until orcher-proto with move policies is released (protos PR 100); then
+# require that release and drop this.
+orcher-proto = { git = "https://github.com/orcher-io/protos", branch = "orcher/run-migration" }

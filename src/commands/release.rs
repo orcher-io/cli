@@ -1,14 +1,21 @@
-//! `orcher release` — check a release against a task queue's open runs, and
-//! promote it.
+//! `orcher release` — check a release against a task queue's open runs,
+//! promote it, and say how open runs move to it.
 //!
-//! A run binds to the release (worker version id) that first activated it and
-//! stays there. Before new code takes over a queue, `orcher release check`
-//! asks the new release's workers to replay each open run bound to another
-//! release, without running anything, and reports a verdict per run: replays,
+//! A run binds to the release (worker version id) that first activated it.
+//! Before new code takes over a queue, `orcher release check` asks the new
+//! release's workers to replay each open run bound to another release,
+//! without running anything, and reports a verdict per run: replays,
 //! diverged (where and why), failed, or ended. `orcher release promote` then
 //! makes the release the queue's current one, so new runs bind to it. It
 //! refuses while the latest check is missing, unfinished or unsafe, unless
 //! forced.
+//!
+//! Open runs on older releases then move by the queue's move policy
+//! (`orcher release policy`): under `checked`, the default, a run moves at
+//! its next activation if the current release's code replays its history,
+//! and stays on its own release for good if not; under `pinned` none move;
+//! under `manual`, `orcher release move` moves the runs a finished check
+//! found replay.
 
 use std::time::{Duration, Instant};
 
@@ -17,7 +24,7 @@ use crate::render;
 use crate::utils::GlobalConfig;
 use clap::{Args, Subcommand};
 use console::style;
-use orcher_proto::{ReleaseCheck, ReleaseRunVerdict};
+use orcher_proto::{GetMovePolicyResponse, MovePolicy, ReleaseCheck, ReleaseRunVerdict};
 use serde_json::json;
 
 /// Release management command
@@ -76,9 +83,11 @@ in time.")]
 
     /// Make a release the one new runs on a queue bind to
     #[command(after_help = "\
-Runs already bound to another release stay there. Promotion is refused
-while the release's latest check is missing, unfinished, or found a run
-that diverges or fails; --force promotes anyway.
+Open runs bound to another release then move as the queue's move policy
+says (see orcher release policy): by default, each at its next activation
+if this release's code replays it. Promotion is refused while the
+release's latest check is missing, unfinished, or found a run that diverges
+or fails; --force promotes anyway.
 
 EXAMPLES:
   orcher release check v2 -Q orders && orcher release promote v2 -Q orders")]
@@ -105,6 +114,79 @@ EXAMPLES:
         #[arg(long)]
         clear: bool,
     },
+
+    /// Show or set how open runs move to a queue's current release
+    #[command(after_help = "\
+POLICIES:
+  checked  A run moves at its next activation if the current release's code
+           replays its history; one that does not stays on its own release
+           for good (the default)
+  pinned   Runs finish on the release that started them
+  manual   Only orcher release move moves runs
+
+A workflow type's policy, set with --type, overrides its queue's.
+
+EXAMPLES:
+  orcher release policy -Q orders                          Show the policies
+  orcher release policy -Q orders pinned                   Pin the queue's runs
+  orcher release policy -Q orders --type refund checked    Let refunds move
+  orcher release policy -Q orders --type refund --clear    Refunds follow the queue")]
+    Policy {
+        /// Task queue
+        #[arg(short = 'Q', long = "queue")]
+        queue: String,
+
+        /// A workflow type, to set its own policy instead of the queue's
+        #[arg(short = 't', long = "type")]
+        workflow_type: Option<String>,
+
+        /// The policy to set; omit to show the policies
+        #[arg(value_enum, conflicts_with = "clear")]
+        policy: Option<MovePolicyArg>,
+
+        /// Clear the workflow type's policy, so its queue's applies
+        #[arg(long, requires = "workflow_type")]
+        clear: bool,
+    },
+
+    /// Move open runs to a release now, as a finished check allows
+    #[command(after_help = "\
+Moves every open run on the queue that the release's latest check found
+replays, if its history has not grown since: those are proven to move. A
+run that grew is left for its next activation, or for a new check. Meant
+for the manual policy, to move runs in waves.
+
+EXAMPLES:
+  orcher release check v2 -Q orders && orcher release move v2 -Q orders")]
+    Move {
+        /// The release (worker version id) to move runs to
+        version: String,
+
+        /// Task queue whose runs move
+        #[arg(short = 'Q', long = "queue")]
+        queue: String,
+    },
+}
+
+/// A move policy, as it is typed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum MovePolicyArg {
+    /// Move a run whose history the current release's code replays
+    Checked,
+    /// Finish every run on the release that started it
+    Pinned,
+    /// Move runs only with orcher release move
+    Manual,
+}
+
+impl From<MovePolicyArg> for MovePolicy {
+    fn from(policy: MovePolicyArg) -> Self {
+        match policy {
+            MovePolicyArg::Checked => MovePolicy::Checked,
+            MovePolicyArg::Pinned => MovePolicy::Pinned,
+            MovePolicyArg::Manual => MovePolicy::Manual,
+        }
+    }
 }
 
 /// Execute a release command
@@ -133,7 +215,138 @@ pub async fn execute(cmd: ReleaseCommand, global_config: &GlobalConfig) -> Resul
             force,
         } => promote(&version, &queue, force, global_config).await,
         ReleaseCommands::Current { queue, clear } => current(&queue, clear, global_config).await,
+        ReleaseCommands::Policy {
+            queue,
+            workflow_type,
+            policy,
+            clear,
+        } => {
+            let set = match (policy, clear) {
+                (Some(policy), _) => Some(policy.into()),
+                (None, true) => Some(MovePolicy::Unspecified),
+                (None, false) => None,
+            };
+            move_policy(&queue, workflow_type.as_deref(), set, global_config).await
+        }
+        ReleaseCommands::Move { version, queue } => {
+            move_runs(&version, &queue, global_config).await
+        }
     }
+}
+
+async fn move_policy(
+    queue: &str,
+    workflow_type: Option<&str>,
+    set: Option<MovePolicy>,
+    global_config: &GlobalConfig,
+) -> Result<()> {
+    let mut client = crate::client::connection::connect_grpc(global_config).await?;
+    let policies = match set {
+        Some(policy) => client.set_move_policy(queue, workflow_type, policy).await?,
+        None => client.get_move_policy(queue).await?,
+    };
+    if global_config.is_structured_output() {
+        return print_structured(&policies_json(queue, &policies), global_config);
+    }
+    if !global_config.quiet {
+        print!("{}", render_policies(queue, &policies));
+    }
+    Ok(())
+}
+
+async fn move_runs(version: &str, queue: &str, global_config: &GlobalConfig) -> Result<()> {
+    let mut client = crate::client::connection::connect_grpc(global_config).await?;
+    let moved = client
+        .move_runs(queue, version)
+        .await
+        .map_err(|e| match e {
+            CliError::Api { status, .. } if status == tonic::Code::FailedPrecondition as u16 => {
+                CliError::validation(
+                    format!(
+                        "no finished check of {version} on {queue} to move runs by: run orcher \
+                     release check {version} -Q {queue}"
+                    ),
+                    Vec::new(),
+                )
+            }
+            other => other,
+        })?;
+    if global_config.is_structured_output() {
+        return print_structured(
+            &json!({
+                "taskQueue": queue,
+                "versionId": version,
+                "moved": moved.moved,
+                "changedSinceCheck": moved.changed_since_check,
+            }),
+            global_config,
+        );
+    }
+    println!(
+        "{} {} run{} to {} on {}",
+        style("Moved").green().bold(),
+        moved.moved,
+        if moved.moved == 1 { "" } else { "s" },
+        style(version).bold(),
+        style(queue).bold(),
+    );
+    if moved.changed_since_check > 0 {
+        println!(
+            "  {} {} run(s) the check found replay have grown since: check again to move them",
+            style("Note:").yellow(),
+            moved.changed_since_check,
+        );
+    }
+    Ok(())
+}
+
+fn policy_name(policy: MovePolicy) -> &'static str {
+    match policy {
+        MovePolicy::Unspecified | MovePolicy::Checked => "checked",
+        MovePolicy::Pinned => "pinned",
+        MovePolicy::Manual => "manual",
+    }
+}
+
+/// The workflow types that override the queue's policy, by name.
+fn overrides(policies: &GetMovePolicyResponse) -> Vec<(&str, MovePolicy)> {
+    let mut types: Vec<_> = policies
+        .workflow_types
+        .iter()
+        .map(|(name, policy)| {
+            (
+                name.as_str(),
+                MovePolicy::try_from(*policy).unwrap_or_default(),
+            )
+        })
+        .collect();
+    types.sort_by_key(|(name, _)| *name);
+    types
+}
+
+/// The policies, for `-o json|yaml`.
+fn policies_json(queue: &str, policies: &GetMovePolicyResponse) -> serde_json::Value {
+    json!({
+        "taskQueue": queue,
+        "policy": policy_name(policies.policy()),
+        "workflowTypes": overrides(policies)
+            .into_iter()
+            .map(|(name, policy)| (name.to_string(), json!(policy_name(policy))))
+            .collect::<serde_json::Map<_, _>>(),
+    })
+}
+
+/// The policies as a person reads them.
+fn render_policies(queue: &str, policies: &GetMovePolicyResponse) -> String {
+    let mut out = format!(
+        "Queue {}: {}\n",
+        style(queue).bold(),
+        style(policy_name(policies.policy())).bold()
+    );
+    for (name, policy) in overrides(policies) {
+        out.push_str(&format!("  {name}: {}\n", policy_name(policy)));
+    }
+    out
 }
 
 /// How often a waiting check reads the verdicts again.
@@ -564,6 +777,66 @@ mod tests {
             counts: Some(counts),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn move_policies_show_the_queue_and_its_overrides() {
+        let policies = GetMovePolicyResponse {
+            policy: MovePolicy::Pinned as i32,
+            workflow_types: [
+                ("refund".to_string(), MovePolicy::Checked as i32),
+                ("audit".to_string(), MovePolicy::Manual as i32),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        let json = policies_json("orders", &policies);
+        assert_eq!(json["policy"], "pinned");
+        assert_eq!(json["workflowTypes"]["refund"], "checked");
+        assert_eq!(json["workflowTypes"]["audit"], "manual");
+
+        console::set_colors_enabled(false);
+        let text = render_policies("orders", &policies);
+        assert_eq!(
+            text,
+            "Queue orders: pinned\n  audit: manual\n  refund: checked\n"
+        );
+    }
+
+    #[test]
+    fn a_policy_is_typed_by_name() {
+        use clap::Parser;
+        #[derive(Parser)]
+        struct Cli {
+            #[command(subcommand)]
+            action: ReleaseCommands,
+        }
+        let parsed = Cli::try_parse_from([
+            "release", "policy", "-Q", "orders", "--type", "refund", "manual",
+        ])
+        .unwrap();
+        match parsed.action {
+            ReleaseCommands::Policy {
+                queue,
+                workflow_type,
+                policy,
+                clear,
+            } => {
+                assert_eq!(queue, "orders");
+                assert_eq!(workflow_type.as_deref(), Some("refund"));
+                assert_eq!(policy, Some(MovePolicyArg::Manual));
+                assert!(!clear);
+            }
+            _ => panic!("not a policy command"),
+        }
+        assert!(
+            Cli::try_parse_from(["release", "policy", "-Q", "orders", "--clear"]).is_err(),
+            "only a workflow type's policy is cleared"
+        );
+        assert!(Cli::try_parse_from([
+            "release", "policy", "-Q", "orders", "pinned", "--type", "x", "--clear"
+        ])
+        .is_err());
     }
 
     #[test]
