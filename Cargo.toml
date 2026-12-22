@@ -83,4 +83,3 @@ inherits = "release"
 [dev-dependencies]
 # A stand-in HTTP server, for the commands only a cloud gateway serves.
 mockito = "1"
-
