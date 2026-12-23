@@ -133,6 +133,10 @@ pub const NAMESPACE_ENV: &str = "ORCHER_NAMESPACE";
 /// Environment variable for server URL override
 pub const SERVER_URL_ENV: &str = "ORCHER_SERVER";
 
+/// Environment variable that lets credentials be sent unencrypted to another
+/// machine
+pub const ALLOW_PLAINTEXT_CREDENTIALS_ENV: &str = "ORCHER_ALLOW_PLAINTEXT_CREDENTIALS";
+
 /// Environment variable for API token
 pub const API_TOKEN_ENV: &str = "ORCHER_TOKEN";
 

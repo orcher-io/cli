@@ -110,6 +110,9 @@ fn login_url(server: Option<&str>, method: LoginMethod, config: &Config) -> Resu
             },
             source: None,
         })?;
+    let chosen = crate::client::plaintext::with_scheme(&chosen);
+    // Whatever is sent there next is a credential.
+    crate::client::plaintext::check_credential_transport(&chosen)?;
     Url::parse(&chosen).map_err(|e| CliError::Config {
         message: format!("Invalid server URL '{}': {}", chosen, e),
         source: Some(Box::new(e)),
@@ -625,7 +628,9 @@ async fn get_user_info_from_server(context: &Context) -> Result<String> {
 /// Fetch user information from API
 async fn fetch_user_info_from_api(context: &Context, token: &str) -> Result<String> {
     let client = reqwest::Client::new();
-    let gateway = context.api.as_deref().unwrap_or(&context.server);
+    let gateway =
+        crate::client::plaintext::with_scheme(context.api.as_deref().unwrap_or(&context.server));
+    crate::client::plaintext::check_credential_transport(&gateway)?;
     let url = format!("{}/api/v1/auth/me", gateway.trim_end_matches('/'));
 
     match client
@@ -750,11 +755,17 @@ mod tests {
             "https://engine.example.com/"
         );
         assert_eq!(
-            login_url(Some("http://10.0.0.5:50051"), tok, &split)
+            login_url(Some("https://10.0.0.5:50051"), tok, &split)
                 .unwrap()
                 .as_str(),
-            "http://10.0.0.5:50051/"
+            "https://10.0.0.5:50051/"
         );
+        // Another machine without TLS would get the key in the clear.
+        let _env = crate::client::CREDENTIAL_ENV.blocking_lock();
+        let err = login_url(Some("http://10.0.0.5:50051"), tok, &split)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("not encrypted"), "{err}");
     }
 
     /// An engine that does not answer gets a hint naming --server.

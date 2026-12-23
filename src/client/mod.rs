@@ -8,6 +8,7 @@ pub mod connection;
 pub mod device_flow;
 pub mod grpc_client;
 pub mod http_client;
+pub mod plaintext;
 
 pub use auth::*;
 #[cfg(test)]
@@ -52,17 +53,23 @@ pub struct ApiError {
 /// Convert HTTP status codes to appropriate CLI errors
 /// Sends the credential the gRPC client would (ORCHER_TOKEN, ORCHER_API_KEY,
 /// or the context's stored login) with a request to a gateway, which checks
-/// it like the engine does.
+/// it like the engine does. Refuses when the request would carry it
+/// unencrypted to another machine.
 pub fn with_gateway_auth(
     request: reqwest::RequestBuilder,
     global_config: &crate::utils::GlobalConfig,
-) -> reqwest::RequestBuilder {
-    match grpc_client::AuthInterceptor::from_env_and_storage(global_config.context.as_deref())
-        .token()
-    {
-        Some(token) => request.bearer_auth(token),
-        None => request,
-    }
+) -> Result<reqwest::RequestBuilder> {
+    let Some(token) =
+        grpc_client::AuthInterceptor::from_env_and_storage(global_config.context.as_deref())
+            .token()
+            .map(str::to_string)
+    else {
+        return Ok(request);
+    };
+    let (client, request) = request.build_split();
+    let request = request.map_err(|e| CliError::internal(format!("Invalid request: {e}")))?;
+    plaintext::check_credential_transport(request.url().as_str())?;
+    Ok(reqwest::RequestBuilder::from_parts(client, request).bearer_auth(token))
 }
 
 pub fn status_to_error(status: StatusCode, message: String) -> CliError {

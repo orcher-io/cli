@@ -188,7 +188,7 @@ pub async fn execute(cmd: BatchCommand, global_config: &GlobalConfig) -> Result<
             let resp = with_gateway_auth(
                 client.post(format!("{}/api/v1/batch-operations", gateway_url)),
                 global_config,
-            )
+            )?
             .json(&body)
             .send()
             .await
@@ -224,7 +224,7 @@ pub async fn execute(cmd: BatchCommand, global_config: &GlobalConfig) -> Result<
             }
 
             let client = reqwest::Client::new();
-            let resp = with_gateway_auth(client.get(&url), global_config)
+            let resp = with_gateway_auth(client.get(&url), global_config)?
                 .send()
                 .await
                 .map_err(|e| {
@@ -292,7 +292,7 @@ pub async fn execute(cmd: BatchCommand, global_config: &GlobalConfig) -> Result<
                     gateway_url, job_id
                 )),
                 global_config,
-            )
+            )?
             .send()
             .await
             .map_err(|e| CliError::internal(format!("Failed to get batch operation: {}", e)))?;
@@ -365,7 +365,7 @@ pub async fn execute(cmd: BatchCommand, global_config: &GlobalConfig) -> Result<
                     gateway_url, job_id
                 )),
                 global_config,
-            )
+            )?
             .send()
             .await
             .map_err(|e| {
