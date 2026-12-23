@@ -1,0 +1,121 @@
+name: Retry
+
+# Release check jobs that GitHub cancelled because no runner took them, as happens when
+# it is short of arm64 Macs, are re-run here until they run or are three days
+# old. It starts when a run completes without success, re-runs what found no
+# runner, and looks again every five minutes until nothing it re-ran is still
+# under way. A re-run started with the workflow token starts no workflow_run
+# of its own, hence the loop. The schedule is a second way in, as GitHub can
+# delay or drop scheduled runs.
+#
+# Only jobs cancelled for want of a runner are re-run. A job that failed, or
+# that someone cancelled, is left as it is, and so is a run of a commit that
+# is no longer current. Releases are not re-run here.
+#
+# workflow_run runs this file from main with a token that can write to
+# Actions, also for pull requests from forks. So it checks nothing out, and
+# takes nothing from the run that started it but its conclusion.
+
+on:
+  workflow_run:
+    workflows: [Release check]
+    types: [completed]
+  schedule:
+    - cron: "53 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  retry:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    # One look at a time: each looks at every run, so one waiting is enough.
+    concurrency:
+      group: retry
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Re-run jobs that found no runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+          WORKFLOWS: release-check.yml
+          THIS: retry.yml
+        run: |
+          set -uo pipefail
+          # The runs re-run here that are still under way.
+          declare -A under_way=()
+
+          # Re-run the starved jobs of run $1.
+          retry() {
+            local run=$1 jobs job conclusion failed=0 starved=()
+            jobs=$(gh api "repos/$REPO/actions/runs/$run/jobs?filter=latest&per_page=100" \
+              --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.id) \(.conclusion)"') || return 1
+            while read -r job conclusion; do
+              [[ -n $job ]] || continue
+              if [[ $conclusion == cancelled ]] && gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' \
+                | grep "not acquired by Runner" >/dev/null; then
+                starved+=("$job")
+              else
+                failed=$((failed + 1))
+              fi
+            done <<<"$jobs"
+            ((${#starved[@]})) || return 0
+            if ((failed == 0)); then
+              echo "Re-running ${#starved[@]} jobs of run $run"
+              gh api -X POST "repos/$REPO/actions/runs/$run/rerun-failed-jobs" >/dev/null || return 1
+            else
+              # Something else failed and stays as it is. GitHub re-runs one
+              # job at a time then, so the next one waits for this one.
+              echo "Re-running job ${starved[0]} of run $run"
+              gh api -X POST "repos/$REPO/actions/jobs/${starved[0]}/rerun" >/dev/null || return 1
+            fi
+            under_way[$run]=1
+          }
+
+          # Look at the newest run of each branch, and re-run what starved.
+          look() {
+            local since current workflow runs run
+            since=$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ)
+            # Re-running an older commit would cancel the run of the commit
+            # that replaced it.
+            current=$({
+              gh api "repos/$REPO/commits/$BRANCH" --jq .sha &&
+                gh api "repos/$REPO/pulls?state=open&per_page=100" --jq '.[].head.sha'
+            } | jq -Rn '[inputs]') || return 1
+            for workflow in $WORKFLOWS; do
+              runs=$(gh api "repos/$REPO/actions/workflows/$workflow/runs?created=>=$since&per_page=100" \
+                | jq -r --argjson current "$current" '
+                    .workflow_runs
+                    | map(select((.event != "push" and .event != "pull_request") or (.head_sha | IN($current[]))))
+                    | group_by([.event, .head_repository.full_name, .head_branch])[] | max_by(.created_at)
+                    | select(.status == "completed" and .conclusion != "success") | .id') || return 1
+              for run in $runs; do
+                retry "$run" || echo "::warning::could not re-run run $run"
+              done
+            done
+          }
+
+          while true; do
+            for run in "${!under_way[@]}"; do
+              status=$(gh api "repos/$REPO/actions/runs/$run" --jq .status) || continue
+              [[ $status != completed ]] || unset "under_way[$run]"
+            done
+            look || echo "::warning::could not look for starved jobs"
+            if ((${#under_way[@]} == 0)); then
+              echo "Nothing is left to re-run"
+              exit 0
+            fi
+            # A job may take six hours. Hand over to a new run before that.
+            if ((SECONDS > 5 * 3600)); then
+              gh api -X POST "repos/$REPO/actions/workflows/$THIS/dispatches" -f ref="$BRANCH"
+              exit
+            fi
+            sleep "${PAUSE:-300}"
+          done
