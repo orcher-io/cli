@@ -37,7 +37,7 @@ pub enum ServerCommands {
         #[arg(long = "grpc-port", default_value = "50051")]
         grpc_port: u16,
 
-        /// Host port for HTTP health and metrics (default: 8080)
+        /// Host port for HTTP: the REST API, the dashboard and /health/ready (default: 8080)
         #[arg(long = "http-port", default_value = "8080")]
         http_port: u16,
 
