@@ -118,12 +118,13 @@ Run `orcher <command> --help` for every flag and more examples.
 
 | Flag | Environment | Default | |
 |------|-------------|---------|---|
-| `--server` | `ORCHER_SERVER` | the context's, else `http://localhost:50051` | The engine's gRPC address; `https://` uses TLS |
+| `--server` | `ORCHER_SERVER` | the context's, else `http://localhost:50051` | The engine's gRPC address. Without a scheme it uses TLS, except on this machine |
 | `--api-url` | `ORCHER_API_URL` | the context's `api`, else the `--server` host on port 8080 | The REST API: the engine's HTTP port. API keys, batch operations, log streaming |
 | `--context` | `ORCHER_CONTEXT` | the current context | A named environment from the config file |
 | `--config` | `ORCHER_CONFIG` | `~/.orcher/config.yaml` | The config file |
 | `-n`, `--namespace` | `ORCHER_NAMESPACE` | `default` | The namespace to act in |
 | | `ORCHER_API_KEY`, `ORCHER_TOKEN` | the context's stored login | Credentials for an engine that requires them |
+| | `ORCHER_ALLOW_PLAINTEXT_CREDENTIALS` | unset | `true` sends credentials to another machine over `http://`; for an engine without TLS on a network you trust |
 | | `ORCHER_CREDENTIAL_STORE` | the OS keychain | `file` keeps logins in `credentials` beside the config file (owner-only), as happens anyway where there is no keychain |
 | `-o`, `--output` | | `table` | `table`, `json`, `yaml` or `name` |
 

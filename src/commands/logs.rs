@@ -630,7 +630,7 @@ async fn get_logs_http(
         }
     };
 
-    let mut request = crate::client::with_gateway_auth(client.get(&url), global_config);
+    let mut request = crate::client::with_gateway_auth(client.get(&url), global_config)?;
 
     // Add query parameters
     if logs_config.tail > 0 {
@@ -817,7 +817,7 @@ async fn follow_logs_sse(
 
     // Create SSE client
     let client = reqwest::Client::new();
-    let request = crate::client::with_gateway_auth(client.get(&url), global_config);
+    let request = crate::client::with_gateway_auth(client.get(&url), global_config)?;
     let mut event_source = EventSource::new(request).map_err(|e| CliError::Network {
         message: format!("Failed to create SSE connection: {}", e),
         source: None,

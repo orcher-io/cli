@@ -473,13 +473,7 @@ pub async fn probe_http(address: &str, health_path: &str) -> std::result::Result
 
 /// Normalize server URL to ensure it has a scheme
 fn normalize_server_url(url: &str) -> String {
-    let trimmed = url.trim();
-    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        trimmed.to_string()
-    } else {
-        // Default to http:// for gRPC connections
-        format!("http://{}", trimmed)
-    }
+    crate::client::plaintext::with_scheme(url)
 }
 
 /// Derive the REST API's address from the gRPC address, when none is
@@ -533,7 +527,7 @@ mod tests {
         );
         assert_eq!(
             normalize_server_url("  api.orcher.io:443  "),
-            "http://api.orcher.io:443"
+            "https://api.orcher.io:443"
         );
     }
 

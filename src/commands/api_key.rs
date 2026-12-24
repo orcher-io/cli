@@ -87,7 +87,7 @@ pub async fn execute(cmd: ApiKeyCommand, global_config: &GlobalConfig) -> Result
                 body["description"] = json!(description);
             }
             let key =
-                send(with_gateway_auth(client.post(&base), global_config).json(&body)).await?;
+                send(with_gateway_auth(client.post(&base), global_config)?.json(&body)).await?;
             if let Some(rendered) = render::structured(&global_config.output_format, &key) {
                 println!("{}", rendered?);
                 return Ok(());
@@ -104,7 +104,7 @@ pub async fn execute(cmd: ApiKeyCommand, global_config: &GlobalConfig) -> Result
             println!("{}", text(&key, "key"));
         }
         ApiKeyAction::List => {
-            let listing = send(with_gateway_auth(client.get(&base), global_config)).await?;
+            let listing = send(with_gateway_auth(client.get(&base), global_config)?).await?;
             if let Some(rendered) = render::structured(&global_config.output_format, &listing) {
                 println!("{}", rendered?);
                 return Ok(());
@@ -145,7 +145,7 @@ pub async fn execute(cmd: ApiKeyCommand, global_config: &GlobalConfig) -> Result
             let key = send(with_gateway_auth(
                 client.get(format!("{base}/{id}")),
                 global_config,
-            ))
+            )?)
             .await?;
             if let Some(rendered) = render::structured(&global_config.output_format, &key) {
                 println!("{}", rendered?);
@@ -179,7 +179,7 @@ pub async fn execute(cmd: ApiKeyCommand, global_config: &GlobalConfig) -> Result
             let key = send(with_gateway_auth(
                 client.delete(format!("{base}/{id}")),
                 global_config,
-            ))
+            )?)
             .await?;
             if let Some(rendered) = render::structured(&global_config.output_format, &key) {
                 println!("{}", rendered?);

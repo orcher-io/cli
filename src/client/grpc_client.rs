@@ -1,6 +1,7 @@
 //! gRPC client for the ORCHER orchestrator (preferred over HTTP).
 //! Auth: `ORCHER_TOKEN` env var > `ORCHER_API_KEY` env var > OS keychain per context.
 
+use crate::client::plaintext;
 use crate::config::Config;
 use crate::error::{CliError, Result};
 use crate::secure_storage::SecureStorage;
@@ -225,12 +226,7 @@ fn build_untimed_endpoint(
     connect_timeout: Duration,
     tls: Option<&crate::config::TlsConfig>,
 ) -> Result<Endpoint> {
-    // Normalize: bare host defaults to plaintext http, matching the rest of the CLI.
-    let uri = if address.starts_with("http://") || address.starts_with("https://") {
-        address.to_string()
-    } else {
-        format!("http://{}", address)
-    };
+    let uri = plaintext::with_scheme(address);
     let is_https = uri.starts_with("https://");
 
     let mut endpoint = Endpoint::from_shared(uri.clone())
@@ -335,9 +331,15 @@ impl OrcherGrpcClient {
     /// Connect with an explicit token or API key, as `auth login --token`
     /// does to check one before storing it.
     pub async fn connect_with_token(address: &str, token: &str) -> Result<Self> {
+        plaintext::check_credential_transport(address)?;
         let endpoint = build_untimed_endpoint(address, Duration::from_secs(10), None)?;
         let channel = endpoint.connect().await.map_err(|e| CliError::Network {
-            message: format!("Failed to connect to orchestrator at {}: {}", address, e),
+            message: format!(
+                "Failed to connect to orchestrator at {}: {}{}",
+                address,
+                e,
+                plaintext::tls_hint(address)
+            ),
             source: None,
         })?;
         let interceptor = AuthInterceptor::with_token(token.to_string())
@@ -387,6 +389,13 @@ impl OrcherGrpcClient {
     ) -> Result<Self> {
         info!("Connecting to ORCHER orchestrator at {}", address);
 
+        let interceptor =
+            AuthInterceptor::from_env_and_storage(context).with_default_timeout(timeout);
+        let authenticated = interceptor.is_authenticated();
+        if authenticated {
+            plaintext::check_credential_transport(address)?;
+        }
+
         // Load per-context TLS settings (custom CA / mTLS) if configured.
         let tls = load_context_tls(context);
 
@@ -395,14 +404,14 @@ impl OrcherGrpcClient {
 
         // Connect to the server
         let channel = endpoint.connect().await.map_err(|e| CliError::Network {
-            message: format!("Failed to connect to orchestrator at {}: {}", address, e),
+            message: format!(
+                "Failed to connect to orchestrator at {}: {}{}",
+                address,
+                e,
+                plaintext::tls_hint(address)
+            ),
             source: None,
         })?;
-
-        // Create auth interceptor
-        let interceptor =
-            AuthInterceptor::from_env_and_storage(context).with_default_timeout(timeout);
-        let authenticated = interceptor.is_authenticated();
 
         if authenticated {
             info!("Connected to ORCHER orchestrator with authentication");
