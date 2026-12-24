@@ -199,9 +199,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh release download "${{ inputs.tag }}" --pattern orcher.rb --dir formula
-      # HOMEBREW_TAP_TOKEN: a fine-grained token with Contents read and write
-      # on orcher-io/homebrew-tap only.
-      - name: Commit it to the tap
+      # The tap takes changes only through a pull request, so this opens one, or
+      # updates the one a retry finds. The tap's own checks install the formula
+      # on Linux and macOS; merging the pull request publishes it.
+      #
+      # HOMEBREW_TAP_TOKEN: a fine-grained token with Contents and Pull requests
+      # read and write on orcher-io/homebrew-tap only.
+      - name: Open a pull request in the tap
         env:
           TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           VERSION: ${{ needs.target.outputs.version }}
@@ -211,6 +215,7 @@ jobs:
             echo "::error::HOMEBREW_TAP_TOKEN is not set in the homebrew environment"
             exit 1
           fi
+          export GH_TOKEN="$TAP_TOKEN"
           git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/${TAP}.git" tap
           mkdir -p tap/Formula
           cp formula/orcher.rb tap/Formula/orcher.rb
@@ -222,5 +227,15 @@ jobs:
             echo "Formula/orcher.rb is already at $VERSION."
             exit 0
           fi
-          git commit -m "orcher $VERSION"
-          git push origin HEAD
+          branch="chore/orcher-$VERSION"
+          title="chore: orcher $VERSION"
+          git switch -c "$branch"
+          git commit -m "$title"
+          # Only this job writes the branch: a retry replaces what it left.
+          git push --force origin "$branch"
+          url=$(gh pr list --repo "$TAP" --head "$branch" --state open --json url --jq '.[0].url // empty')
+          if [ -z "$url" ]; then
+            url=$(gh pr create --repo "$TAP" --base main --head "$branch" --title "$title" \
+              --body "Moves the formula to [orcher $VERSION](https://github.com/${GITHUB_REPOSITORY}/releases/tag/v$VERSION), as built by that release.")
+          fi
+          echo "Merge $url to publish orcher $VERSION to Homebrew." | tee -a "$GITHUB_STEP_SUMMARY"

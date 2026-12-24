@@ -95,6 +95,10 @@ minor version.
    and the Homebrew tap. Each waits for approval in its environment
    (`crates-io`, `pypi`, `npm`, `homebrew`). To retry one, run `publish.yml`
    by hand with the tag.
+4. The Homebrew job opens a pull request in
+   [homebrew-tap](https://github.com/orcher-io/homebrew-tap). Merge it once its
+   checks have installed the formula: until then `brew install` gives the
+   previous version.
 
 `release-check.yml` builds and installs all of it, without publishing, on
 pull requests that change the packaging (Linux only) and by hand (every
