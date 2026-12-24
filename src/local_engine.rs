@@ -52,7 +52,7 @@ pub struct EngineOptions {
     pub image: String,
     /// Host port published for gRPC.
     pub grpc_port: u16,
-    /// Host port published for HTTP health and metrics.
+    /// Host port published for HTTP: the REST API, the dashboard and health.
     pub http_port: u16,
     /// Host address the ports are published on.
     pub bind_host: String,

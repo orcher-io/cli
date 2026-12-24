@@ -213,7 +213,7 @@ pub enum DevCommands {
         )]
         port: u16,
 
-        /// Host port for HTTP: /health/ready and /metrics
+        /// Host port for HTTP: the REST API, the dashboard and /health/ready
         #[arg(long = "http-port", default_value = "8080")]
         http_port: u16,
 
