@@ -719,6 +719,10 @@ async fn follow_logs_grpc(
 
     let mut last_id = 0;
     let mut first = true;
+    // The engine writes log lines in batches, so a workflow's last lines can
+    // land shortly after it has ended. An ended workflow is done only when two
+    // looks in a row, one poll apart, find no new line.
+    let mut quiet_after_end = false;
     loop {
         let ended = workflow_has_ended(&mut client, workflow_id).await?;
         let mut lines = client
@@ -739,7 +743,12 @@ async fn follow_logs_grpc(
         }
         first = false;
         if ended && lines.is_empty() {
-            return Ok(());
+            if quiet_after_end {
+                return Ok(());
+            }
+            quiet_after_end = true;
+        } else {
+            quiet_after_end = false;
         }
         tokio::time::sleep(FOLLOW_POLL_INTERVAL).await;
     }
