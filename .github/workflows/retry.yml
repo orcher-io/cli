@@ -1,8 +1,8 @@
 name: Retry
 
-# Release check jobs that GitHub cancelled because no runner took them, as happens when
-# it is short of arm64 Macs, are re-run here until they run or are three days
-# old. It starts when a run completes without success, re-runs what found no
+# Release check and release jobs that GitHub cancelled because no runner took
+# them, as happens when it is short of arm64 Macs, are re-run here until they
+# run or are three days old. It starts when a run completes without success, re-runs what found no
 # runner, and looks again every five minutes until nothing it re-ran is still
 # under way. A re-run started with the workflow token starts no workflow_run
 # of its own, hence the loop. The schedule is a second way in, as GitHub can
@@ -10,7 +10,10 @@ name: Retry
 #
 # Only jobs cancelled for want of a runner are re-run. A job that failed, or
 # that someone cancelled, is left as it is, and so is a run of a commit that
-# is no longer current. Releases are not re-run here.
+# is no longer current. A release is re-run only when every job that did not
+# succeed found no runner: GitHub then runs those again, and the jobs after
+# them, which upload the files and publish the release. A release with a job
+# that failed waits for a person.
 #
 # workflow_run runs this file from main with a token that can write to
 # Actions, also for pull requests from forks. So it checks nothing out, and
@@ -18,7 +21,7 @@ name: Retry
 
 on:
   workflow_run:
-    workflows: [Release check]
+    workflows: [Release check, Release]
     types: [completed]
   schedule:
     - cron: "53 * * * *"
@@ -45,16 +48,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           BRANCH: ${{ github.event.repository.default_branch }}
-          WORKFLOWS: release-check.yml
+          WORKFLOWS: release-check.yml release.yml
           THIS: retry.yml
         run: |
           set -uo pipefail
           # The runs re-run here that are still under way.
           declare -A under_way=()
 
-          # Re-run the starved jobs of run $1.
+          # Re-run the starved jobs of run $1 of workflow $2.
           retry() {
-            local run=$1 jobs job conclusion failed=0 starved=()
+            local run=$1 workflow=$2 jobs job conclusion failed=0 starved=()
             jobs=$(gh api "repos/$REPO/actions/runs/$run/jobs?filter=latest&per_page=100" \
               --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.id) \(.conclusion)"') || return 1
             while read -r job conclusion; do
@@ -67,6 +70,10 @@ jobs:
               fi
             done <<<"$jobs"
             ((${#starved[@]})) || return 0
+            if ((failed > 0)) && [[ $workflow == release.yml ]]; then
+              echo "Run $run has a job that failed; left for a person"
+              return 0
+            fi
             if ((failed == 0)); then
               echo "Re-running ${#starved[@]} jobs of run $run"
               gh api -X POST "repos/$REPO/actions/runs/$run/rerun-failed-jobs" >/dev/null || return 1
@@ -97,7 +104,7 @@ jobs:
                     | group_by([.event, .head_repository.full_name, .head_branch])[] | max_by(.created_at)
                     | select(.status == "completed" and .conclusion != "success") | .id') || return 1
               for run in $runs; do
-                retry "$run" || echo "::warning::could not re-run run $run"
+                retry "$run" "$workflow" || echo "::warning::could not re-run run $run"
               done
             done
           }
