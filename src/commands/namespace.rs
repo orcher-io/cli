@@ -491,7 +491,11 @@ fn namespace_to_json(ns: &orcher_proto::NamespaceInfo) -> serde_json::Value {
         "status": ns.status,
         "description": ns.description,
         "owner_email": ns.owner_email,
+        // The namespace's own period, or null where the engine's applies.
         "retention_days": ns.retention_days,
+        // The period as stored, kept for scripts that read it: engines
+        // before `retention_days` answer only this.
+        "retention_period_days": ns.retention_period_days,
         "data": ns.data,
         "created_at": created,
         "updated_at": updated,
