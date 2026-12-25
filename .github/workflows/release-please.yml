@@ -2,10 +2,12 @@ name: Release Please
 
 # Every push to main is read as Conventional Commits. release-please keeps a
 # pull request open with the next version (in Cargo.toml) and its changelog;
-# merging it tags the release and creates the GitHub release. It then starts
-# release.yml (dist) for that tag, which builds the binaries and installers,
-# uploads them to the release, and runs the publish jobs, each of which waits
-# for approval in its environment.
+# merging it tags the release and creates the GitHub release as a draft. It
+# then starts release.yml (dist) for that tag, which builds the binaries and
+# installers, uploads them to the draft, publishes it, and runs the publish
+# jobs, each of which waits for approval in its environment. Until the files
+# are there, the previous release stays the latest one, so the install command
+# in the docs keeps working.
 #
 # A tag created with GITHUB_TOKEN starts no workflow, which is why release.yml
 # is started explicitly; a workflow_dispatch is the one event GITHUB_TOKEN may
