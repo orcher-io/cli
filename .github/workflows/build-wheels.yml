@@ -45,7 +45,7 @@ jobs:
       - name: Skip unless every platform is wanted
         id: want
         run: echo "build=${{ inputs.all-platforms || !matrix.everywhere }}" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.want.outputs.build == 'true'
         with:
           ref: ${{ inputs.ref }}
@@ -67,12 +67,12 @@ jobs:
               pip install --quiet --disable-pip-version-check --root-user-action=ignore /dist/*.whl
               cd / && orcher --version | grep -E "^orcher [0-9]+\.[0-9]+\.[0-9]+"'
           done
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.want.outputs.build == 'true' && matrix.libc == 'glibc'
       - name: Run it with uvx
         if: steps.want.outputs.build == 'true' && matrix.libc == 'glibc'
         run: uvx --from "$(ls dist/*.whl)" orcher --version | grep -E "^orcher [0-9]+\.[0-9]+\.[0-9]+"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.want.outputs.build == 'true'
         with:
           name: wheel-linux-${{ matrix.target }}-${{ matrix.libc }}
@@ -88,10 +88,10 @@ jobs:
         target: [aarch64, x86_64]
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
@@ -109,7 +109,7 @@ jobs:
         run: |
           python -m zipfile -e dist/*.whl "$RUNNER_TEMP/wheel"
           test "$(lipo -archs "$RUNNER_TEMP"/wheel/*.data/scripts/orcher)" = x86_64
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wheel-macos-${{ matrix.target }}
           path: dist/*.whl
@@ -120,10 +120,10 @@ jobs:
     if: inputs.all-platforms
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
@@ -136,7 +136,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/v"
           "$RUNNER_TEMP/v/Scripts/pip" install --quiet dist/*.whl
           "$RUNNER_TEMP/v/Scripts/orcher.exe" --version | grep -E "^orcher [0-9]+\.[0-9]+\.[0-9]+"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wheel-windows-x86_64
           path: dist/*.whl
@@ -145,7 +145,7 @@ jobs:
   sdist:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
@@ -158,7 +158,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/v"
           "$RUNNER_TEMP/v/bin/pip" install --quiet dist/*.tar.gz
           "$RUNNER_TEMP/v/bin/orcher" --version | grep -E "^orcher [0-9]+\.[0-9]+\.[0-9]+"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sdist
           path: dist/*.tar.gz
