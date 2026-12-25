@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/orcher-io/cli/compare/v0.2.0...v0.2.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **namespace:** send a retention period only when one is given ([#69](https://github.com/orcher-io/cli/issues/69)) ([aed3df5](https://github.com/orcher-io/cli/commit/aed3df5d2c8d9aa91764c7c130ed5b12077995a4))
+
 ## [0.2.0](https://github.com/orcher-io/cli/compare/v0.1.8...v0.2.0) (2026-12-25)
 
 
