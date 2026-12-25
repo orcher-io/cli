@@ -28,11 +28,12 @@ github-attestations = true
 [dist.github-custom-job-permissions]
 "publish-trigger" = { actions = "write" }
 
-# GitHub retired the macos-14 runners that dist 0.33 picks for Apple silicon:
-# its job was refused ("not supported"), which stopped 0.1.2 and 0.1.3 from
-# publishing anything.
-[dist.github-custom-runners]
-aarch64-apple-darwin = "macos-15"
+# Apple silicon binaries are cross-compiled on an Intel Mac. GitHub is often
+# short of Apple silicon Macs, and one job without a runner stops the whole
+# release, as it did 0.2.1.
+[dist.github-custom-runners.aarch64-apple-darwin]
+runner = "macos-15-intel"
+host = "x86_64-apple-darwin"
 
 # The commit each action in the generated release.yml runs at.
 [dist.github-action-commits]

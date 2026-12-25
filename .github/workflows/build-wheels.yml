@@ -6,11 +6,11 @@ name: Build wheels
 # Called by publish.yml for a release and by release-check.yml on pull
 # requests, which builds the Linux x86_64 wheels only unless asked for all.
 #
-# Platforms, each built on a runner of its own architecture, so nothing runs
-# under emulation:
+# Platforms, built without emulation:
 #   - Linux x86_64 and aarch64, glibc (manylinux 2.17) and musl (musllinux 1.2)
-#   - macOS arm64, and x86_64 cross-compiled on arm64 (checked for its
-#     architecture rather than run)
+#   - macOS x86_64, and arm64 cross-compiled on x86_64 (checked for its
+#     architecture and signature rather than run, as GitHub is often short of
+#     arm64 Macs; install-check.yml runs the published one on arm64)
 #   - Windows x86_64
 
 on:
@@ -86,7 +86,7 @@ jobs:
       fail-fast: false
       matrix:
         target: [aarch64, x86_64]
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,16 +99,18 @@ jobs:
           target: ${{ matrix.target }}
           args: --release --out dist
       - name: Install and run
-        if: matrix.target == 'aarch64'
+        if: matrix.target == 'x86_64'
         run: |
           python -m venv "$RUNNER_TEMP/v"
           "$RUNNER_TEMP/v/bin/pip" install --quiet dist/*.whl
           "$RUNNER_TEMP/v/bin/orcher" --version | grep -E "^orcher [0-9]+\.[0-9]+\.[0-9]+"
-      - name: Check the architecture
-        if: matrix.target == 'x86_64'
+      # An arm64 Mac refuses to run a binary without a valid signature.
+      - name: Check the architecture and the signature
+        if: matrix.target == 'aarch64'
         run: |
           python -m zipfile -e dist/*.whl "$RUNNER_TEMP/wheel"
-          test "$(lipo -archs "$RUNNER_TEMP"/wheel/*.data/scripts/orcher)" = x86_64
+          test "$(lipo -archs "$RUNNER_TEMP"/wheel/*.data/scripts/orcher)" = arm64
+          codesign --verify --verbose "$RUNNER_TEMP"/wheel/*.data/scripts/orcher
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wheel-macos-${{ matrix.target }}
