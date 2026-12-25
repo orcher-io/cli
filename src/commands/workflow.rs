@@ -799,7 +799,11 @@ async fn export_workflows(
         let activation = client
             .get_replay_activation(workflow_id, execution_id.as_deref())
             .await?;
-        let file = activation_path(&out, &activation.workflow_id, &activation.execution_id);
+        let file = activation_path(
+            &out,
+            folder_workflow_id(&activation),
+            &activation.execution_id,
+        );
         if let Some(dir) = file.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -830,6 +834,20 @@ async fn export_workflows(
         out.display()
     );
     Ok(())
+}
+
+/// The workflow id a run's folder is named by: the one its caller gave,
+/// which replay helpers show for a failing run. `workflow_id` is the
+/// engine's own id for the run; it names the folder only when the engine is
+/// too old to say the caller's.
+fn folder_workflow_id(
+    activation: &orcher_proto::orcher::v1::PollWorkflowExecutionResponse,
+) -> &str {
+    if activation.client_workflow_id.is_empty() {
+        &activation.workflow_id
+    } else {
+        &activation.client_workflow_id
+    }
 }
 
 /// Where a run's activation goes under `out`: the layout of
@@ -1263,17 +1281,30 @@ mod tests {
     /// the SDKs' replay helpers read exports and recordings alike.
     #[test]
     fn an_exported_run_lands_in_the_recorders_layout() {
-        let path = activation_path(
-            std::path::Path::new("histories"),
-            "5b1c0f3e-0000-4000-8000-000000000001",
-            "exec_1",
-        );
+        let path = activation_path(std::path::Path::new("histories"), "order-1001", "exec_1");
         assert_eq!(
             path,
             std::path::Path::new("histories")
-                .join("5b1c0f3e-0000-4000-8000-000000000001")
+                .join("order-1001")
                 .join("exec_1")
                 .join("0-activation.pb")
+        );
+    }
+
+    /// A run's folder is named by the workflow id its caller gave, not the
+    /// engine's own id for it, unless the engine does not say the former.
+    #[test]
+    fn an_exported_run_is_named_by_the_callers_workflow_id() {
+        let mut activation = orcher_proto::orcher::v1::PollWorkflowExecutionResponse {
+            workflow_id: "5b1c0f3e-0000-4000-8000-000000000001".into(),
+            client_workflow_id: "order-1001".into(),
+            ..Default::default()
+        };
+        assert_eq!(folder_workflow_id(&activation), "order-1001");
+        activation.client_workflow_id.clear();
+        assert_eq!(
+            folder_workflow_id(&activation),
+            "5b1c0f3e-0000-4000-8000-000000000001"
         );
     }
 
