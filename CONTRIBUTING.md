@@ -91,10 +91,14 @@ minor version.
    it by hand). It builds the binaries for every platform, the shell and
    PowerShell installers, the npm package and the Homebrew formula, and
    uploads them to the release.
-3. It then starts `publish.yml`, whose jobs publish to crates.io, PyPI, npm
-   and the Homebrew tap. Each waits for approval in its environment
-   (`crates-io`, `pypi`, `npm`, `homebrew`). To retry one, run `publish.yml`
-   by hand with the tag.
+3. It then starts `publish.yml`, whose jobs publish to crates.io, PyPI and
+   npm. Each waits for approval in its environment (`crates-io`, `pypi`,
+   `npm`). To retry one, run `publish.yml` by hand with the tag.
+4. Within about an hour, [homebrew-tap](https://github.com/orcher-io/homebrew-tap)
+   opens a pull request for the release's formula. Approve its checks, which
+   install the formula on macOS and Linux, and merge it: until then
+   `brew install` gives the previous version. To have it opened at once, run
+   the tap's `update.yml` by hand.
 
 `release-check.yml` builds and installs all of it, without publishing, on
 pull requests that change the packaging (Linux only) and by hand (every
