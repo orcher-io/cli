@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.2.0](https://github.com/orcher-io/cli/compare/v0.1.8...v0.2.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* keep credentials off unencrypted connections ([#63](https://github.com/orcher-io/cli/issues/63))
+
+### Features
+
+* show and set how open runs move to a queue's current release ([#60](https://github.com/orcher-io/cli/issues/60)) ([c5bbbca](https://github.com/orcher-io/cli/commit/c5bbbcaecca6ced78884d8c7d9a8846f98b24f46))
+
+
+### Bug Fixes
+
+* keep credentials off unencrypted connections ([#63](https://github.com/orcher-io/cli/issues/63)) ([4ba9eea](https://github.com/orcher-io/cli/commit/4ba9eead57d1b21d0e353fb85e903d234a65336e))
+* **logs:** print a workflow's last lines when following it to its end ([#66](https://github.com/orcher-io/cli/issues/66)) ([fe89b67](https://github.com/orcher-io/cli/commit/fe89b67267ca9b292605a9a61aad31d59eda84f8))
+
+
+### Documentation
+
+* **cli:** say what the local engine's HTTP port serves ([#67](https://github.com/orcher-io/cli/issues/67)) ([f88fa88](https://github.com/orcher-io/cli/commit/f88fa88f8ef7a2f19491ae8cd07d0c3d3cc6ee37))
+
 ## [0.1.8](https://github.com/orcher-io/cli/compare/v0.1.7...v0.1.8) (2026-12-20)
 
 
