@@ -1344,6 +1344,17 @@ pub fn string_to_status(status: &str) -> Option<i32> {
     }
 }
 
+/// How a namespace update changes the namespace's data.
+#[derive(Debug, Clone, Default)]
+pub struct NamespaceDataUpdate {
+    /// Replaces all of the data when not empty.
+    pub data: std::collections::HashMap<String, String>,
+    /// Keys set, the others kept.
+    pub set_data: std::collections::HashMap<String, String>,
+    /// Keys removed, the others kept.
+    pub remove_data: Vec<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1437,15 +1448,4 @@ mod tests {
         // Port 1 is unreachable: we expect a connection error, and critically no panic.
         assert!(endpoint.connect().await.is_err());
     }
-}
-
-/// How a namespace update changes the namespace's data.
-#[derive(Debug, Clone, Default)]
-pub struct NamespaceDataUpdate {
-    /// Replaces all of the data when not empty.
-    pub data: std::collections::HashMap<String, String>,
-    /// Keys set, the others kept.
-    pub set_data: std::collections::HashMap<String, String>,
-    /// Keys removed, the others kept.
-    pub remove_data: Vec<String>,
 }
