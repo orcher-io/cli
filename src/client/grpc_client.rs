@@ -978,16 +978,19 @@ impl OrcherGrpcClient {
         &mut self,
         name: &str,
         description: &str,
-        retention_period_days: i32,
+        retention_days: Option<i32>,
         owner_email: &str,
         data: std::collections::HashMap<String, String>,
     ) -> Result<NamespaceInfo> {
         let request = CreateNamespaceRequest {
             name: name.to_string(),
             description: description.to_string(),
-            retention_period_days,
+            // Engines before retention_days need a positive period here; they
+            // store it without applying it, and newer engines do the same.
+            retention_period_days: retention_days.unwrap_or(7),
             owner_email: owner_email.to_string(),
             data,
+            retention_days,
         };
 
         let response = self
@@ -1067,15 +1070,17 @@ impl OrcherGrpcClient {
         name: &str,
         description: &str,
         owner_email: &str,
-        retention_period_days: i32,
+        retention_days: Option<i32>,
         data: std::collections::HashMap<String, String>,
     ) -> Result<NamespaceInfo> {
         let request = UpdateNamespaceRequest {
             name: name.to_string(),
             description: description.to_string(),
             owner_email: owner_email.to_string(),
-            retention_period_days,
+            // 0 leaves the older field unchanged on every engine.
+            retention_period_days: retention_days.unwrap_or(0),
             data,
+            retention_days,
         };
 
         let response = self
