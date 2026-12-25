@@ -21,7 +21,7 @@ name = "orcher"
 path = "src/main.rs"
 
 [dependencies]
-orcher-proto = "0.39"
+orcher-proto = "0.41"
 
 # gRPC. `tls-native-roots` verifies https:// servers against the operating
 # system's trust store; http:// servers stay plaintext.

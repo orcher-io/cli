@@ -77,9 +77,19 @@ pub enum NamespaceCommands {
         #[arg(short = 'r', long = "retention-days", value_parser = clap::value_parser!(i32).range(0..))]
         retention_days: Option<i32>,
 
-        /// Updated key-value data pairs (key=value, replaces all existing data)
-        #[arg(long = "data")]
+        /// Replace all of the namespace's data with these key=value pairs.
+        /// Prefer --set and --unset, which change only the keys they name
+        #[arg(long = "data", conflicts_with_all = ["set", "unset"])]
         data: Vec<String>,
+
+        /// Set one setting (key=value), keeping the others; repeatable,
+        /// e.g. --set rate_limit.openai.requests_per_minute=600
+        #[arg(long = "set", value_name = "KEY=VALUE")]
+        set: Vec<String>,
+
+        /// Remove one setting by key, keeping the others; repeatable
+        #[arg(long = "unset", value_name = "KEY")]
+        unset: Vec<String>,
     },
 
     /// Deprecate a namespace (no new workflows allowed)
@@ -133,13 +143,15 @@ pub async fn execute(cmd: NamespaceCommand, global_config: &GlobalConfig) -> Res
             owner_email,
             retention_days,
             data,
+            set,
+            unset,
         } => {
             update_namespace(
                 name,
                 description,
                 owner_email,
                 retention_days,
-                data,
+                DataChange { data, set, unset },
                 global_config,
             )
             .await
@@ -278,20 +290,40 @@ async fn list_namespaces(limit: i32, offset: i32, global_config: &GlobalConfig) 
     Ok(())
 }
 
+/// How an update changes a namespace's data: replaced whole (`data`), or
+/// keys set and removed one by one.
+struct DataChange {
+    data: Vec<String>,
+    set: Vec<String>,
+    unset: Vec<String>,
+}
+
 /// Update namespace metadata
 async fn update_namespace(
     name: String,
     description: Option<String>,
     owner_email: Option<String>,
     retention_days: Option<i32>,
-    data: Vec<String>,
+    change: DataChange,
     global_config: &GlobalConfig,
 ) -> Result<()> {
     info!("Updating namespace: {}", name);
 
-    let mut client = crate::client::connection::connect_grpc(global_config).await?;
+    let data_map = crate::utils::parse_key_value_pairs(change.data)?;
+    let set_map = crate::utils::parse_key_value_pairs(change.set)?;
+    let unset = change.unset;
+    if let Some(key) = unset.iter().find(|key| set_map.contains_key(*key)) {
+        return Err(CliError::invalid_input(format!(
+            "{key} is both set and unset"
+        )));
+    }
+    if let Some(key) = unset.iter().find(|key| key.is_empty()) {
+        return Err(CliError::invalid_input(format!(
+            "Empty key in --unset {key:?}"
+        )));
+    }
 
-    let data_map = crate::utils::parse_key_value_pairs(data)?;
+    let mut client = crate::client::connection::connect_grpc(global_config).await?;
 
     // Empty string means "no change" in the proto contract
     let ns = client
@@ -300,9 +332,22 @@ async fn update_namespace(
             description.as_deref().unwrap_or(""),
             owner_email.as_deref().unwrap_or(""),
             retention_days,
-            data_map,
+            crate::client::grpc_client::NamespaceDataUpdate {
+                data: data_map,
+                set_data: set_map.clone(),
+                remove_data: unset.clone(),
+            },
         )
         .await?;
+
+    // An engine before settings could be changed by key ignores --set and
+    // --unset, so check they took.
+    if !merged(&ns.data, &set_map, &unset) {
+        return Err(CliError::invalid_input(
+            "The engine did not apply --set/--unset: it predates changing a namespace's \
+             settings by key. Upgrade the engine, or replace all data with --data",
+        ));
+    }
 
     if global_config.is_structured_output() {
         print_namespace_structured(&ns, &global_config.output_format);
@@ -517,5 +562,41 @@ fn retention_text(ns: &orcher_proto::NamespaceInfo) -> String {
     match ns.retention_days {
         Some(days) => format!("{days} days"),
         None => "the engine's retention period".to_string(),
+    }
+}
+
+/// Whether `data` holds every key of `set` at its value and none of `unset`.
+fn merged(
+    data: &std::collections::HashMap<String, String>,
+    set: &std::collections::HashMap<String, String>,
+    unset: &[String],
+) -> bool {
+    set.iter().all(|(key, value)| data.get(key) == Some(value))
+        && unset.iter().all(|key| !data.contains_key(key))
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::merged;
+    use std::collections::HashMap;
+
+    fn map(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn a_merge_that_took_is_seen() {
+        let data = map(&[("a", "1"), ("b", "2")]);
+        assert!(merged(&data, &map(&[("a", "1")]), &["c".to_string()]));
+    }
+
+    #[test]
+    fn a_merge_an_older_engine_ignored_is_seen() {
+        let data = map(&[("a", "0"), ("c", "3")]);
+        assert!(!merged(&data, &map(&[("a", "1")]), &[]));
+        assert!(!merged(&data, &HashMap::new(), &["c".to_string()]));
     }
 }
