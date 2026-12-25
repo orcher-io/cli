@@ -1071,8 +1071,14 @@ impl OrcherGrpcClient {
         description: &str,
         owner_email: &str,
         retention_days: Option<i32>,
-        data: std::collections::HashMap<String, String>,
+        change: NamespaceDataUpdate,
     ) -> Result<NamespaceInfo> {
+        let NamespaceDataUpdate {
+            data,
+            set_data,
+            remove_data,
+        } = change;
+        #[allow(deprecated)]
         let request = UpdateNamespaceRequest {
             name: name.to_string(),
             description: description.to_string(),
@@ -1081,6 +1087,8 @@ impl OrcherGrpcClient {
             retention_period_days: retention_days.unwrap_or(0),
             data,
             retention_days,
+            set_data,
+            remove_data,
         };
 
         let response = self
@@ -1334,6 +1342,17 @@ pub fn string_to_status(status: &str) -> Option<i32> {
         "PENDING" => Some(9),
         _ => None,
     }
+}
+
+/// How a namespace update changes the namespace's data.
+#[derive(Debug, Clone, Default)]
+pub struct NamespaceDataUpdate {
+    /// Replaces all of the data when not empty.
+    pub data: std::collections::HashMap<String, String>,
+    /// Keys set, the others kept.
+    pub set_data: std::collections::HashMap<String, String>,
+    /// Keys removed, the others kept.
+    pub remove_data: Vec<String>,
 }
 
 #[cfg(test)]
