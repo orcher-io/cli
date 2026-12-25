@@ -290,4 +290,39 @@ mod tests {
             _ => panic!("parsed as another command"),
         }
     }
+
+    /// `namespace create` sends a retention period only when one is given,
+    /// so the engine's own period applies otherwise; `update -r 0` returns a
+    /// namespace to the engine's period.
+    #[test]
+    fn namespace_retention_days_is_sent_only_when_given() {
+        use commands::namespace::NamespaceCommands;
+
+        let retention = |args: &[&str]| match Cli::try_parse_from(args).unwrap().command {
+            Commands::Namespace(ns) => match ns.action {
+                NamespaceCommands::Create { retention_days, .. }
+                | NamespaceCommands::Update { retention_days, .. } => retention_days,
+                _ => panic!("parsed as another namespace command"),
+            },
+            _ => panic!("parsed as another command"),
+        };
+        assert_eq!(
+            retention(&["orcher", "namespace", "create", "orders"]),
+            None
+        );
+        assert_eq!(
+            retention(&["orcher", "namespace", "create", "orders", "-r", "30"]),
+            Some(30)
+        );
+        assert_eq!(
+            retention(&["orcher", "namespace", "update", "orders", "-r", "0"]),
+            Some(0)
+        );
+        assert!(
+            Cli::try_parse_from(["orcher", "namespace", "create", "orders", "-r", "0"]).is_err()
+        );
+        assert!(
+            Cli::try_parse_from(["orcher", "namespace", "update", "orders", "-r", "-1"]).is_err()
+        );
+    }
 }

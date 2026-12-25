@@ -26,9 +26,10 @@ pub enum NamespaceCommands {
         #[arg(short = 'd', long = "description", default_value = "")]
         description: String,
 
-        /// Retention period for completed workflow data (in days)
-        #[arg(short = 'r', long = "retention-days", default_value = "7")]
-        retention_days: i32,
+        /// Days to keep ended runs, their journals and ended tasks. Omit to
+        /// follow the engine's own retention period
+        #[arg(short = 'r', long = "retention-days", value_parser = clap::value_parser!(i32).range(1..))]
+        retention_days: Option<i32>,
 
         /// Owner email address
         #[arg(short = 'e', long = "owner-email", default_value = "")]
@@ -71,8 +72,9 @@ pub enum NamespaceCommands {
         #[arg(short = 'e', long = "owner-email")]
         owner_email: Option<String>,
 
-        /// Updated retention period (in days)
-        #[arg(short = 'r', long = "retention-days")]
+        /// Days to keep ended runs, their journals and ended tasks; 0 to
+        /// follow the engine's own retention period again
+        #[arg(short = 'r', long = "retention-days", value_parser = clap::value_parser!(i32).range(0..))]
         retention_days: Option<i32>,
 
         /// Updated key-value data pairs (key=value, replaces all existing data)
@@ -155,7 +157,7 @@ pub async fn execute(cmd: NamespaceCommand, global_config: &GlobalConfig) -> Res
 async fn create_namespace(
     name: String,
     description: String,
-    retention_days: i32,
+    retention_days: Option<i32>,
     owner_email: String,
     data: Vec<String>,
     global_config: &GlobalConfig,
@@ -246,7 +248,7 @@ async fn list_namespaces(limit: i32, offset: i32, global_config: &GlobalConfig) 
             vec![
                 render::or_dash(&ns.name),
                 render::status_cell_str(&ns.status),
-                format!("{}d", ns.retention_period_days),
+                retention_cell(ns),
                 description,
                 render::relative_time(ns.created_at.as_ref().map(|t| t.seconds)),
             ]
@@ -297,7 +299,7 @@ async fn update_namespace(
             &name,
             description.as_deref().unwrap_or(""),
             owner_email.as_deref().unwrap_or(""),
-            retention_days.unwrap_or(0),
+            retention_days,
             data_map,
         )
         .await?;
@@ -427,7 +429,7 @@ fn print_namespace_detail(ns: &orcher_proto::NamespaceInfo) {
         println!("  Owner:           {}", ns.owner_email);
     }
 
-    println!("  Retention:       {} days", ns.retention_period_days);
+    println!("  Retention:       {}", retention_text(ns));
 
     if let Some(created) = &ns.created_at {
         let dt = Timestamptz::from_second(created.seconds)
@@ -489,9 +491,27 @@ fn namespace_to_json(ns: &orcher_proto::NamespaceInfo) -> serde_json::Value {
         "status": ns.status,
         "description": ns.description,
         "owner_email": ns.owner_email,
-        "retention_period_days": ns.retention_period_days,
+        "retention_days": ns.retention_days,
         "data": ns.data,
         "created_at": created,
         "updated_at": updated,
     })
+}
+
+/// The namespace's own retention period for a table cell, or `engine` when
+/// the engine's period applies. Engines before `retention_days` never applied
+/// a namespace's period, so they show `engine` too.
+fn retention_cell(ns: &orcher_proto::NamespaceInfo) -> String {
+    match ns.retention_days {
+        Some(days) => format!("{days}d"),
+        None => "engine".to_string(),
+    }
+}
+
+/// The namespace's retention period, in words.
+fn retention_text(ns: &orcher_proto::NamespaceInfo) -> String {
+    match ns.retention_days {
+        Some(days) => format!("{days} days"),
+        None => "the engine's retention period".to_string(),
+    }
 }
