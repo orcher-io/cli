@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.2.2](https://github.com/orcher-io/cli/compare/v0.2.1...v0.2.2) (2026-12-26)
+
+
+### Features
+
+* **namespace:** set and unset single settings with --set and --unset ([#72](https://github.com/orcher-io/cli/issues/72)) ([ba183cb](https://github.com/orcher-io/cli/commit/ba183cb110fa3cf62569ea1bdf5a610619aa0e3d))
+
+
+### Bug Fixes
+
+* **workflow:** name exported runs by the caller's workflow id ([#73](https://github.com/orcher-io/cli/issues/73)) ([9832b51](https://github.com/orcher-io/cli/commit/9832b5159e65d99fc954f7d5081a657a3d817fb5))
+
+
+### Documentation
+
+* link the Discord server ([#75](https://github.com/orcher-io/cli/issues/75)) ([11db198](https://github.com/orcher-io/cli/commit/11db1988786d4386c65512713d38e2ca8139bcab))
+
 ## [0.2.1](https://github.com/orcher-io/cli/compare/v0.2.0...v0.2.1) (2026-12-25)
 
 
