@@ -84,10 +84,7 @@ fn get_grpc_address(global_config: &GlobalConfig) -> Result<String> {
 }
 
 fn get_namespace(global_config: &GlobalConfig) -> String {
-    global_config
-        .namespace
-        .clone()
-        .unwrap_or_else(|| "default".to_string())
+    global_config.resolved_namespace()
 }
 
 /// The most executions read while looking for a queue's workflows.

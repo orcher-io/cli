@@ -40,14 +40,10 @@ pub struct BatchCommand {
 pub enum BatchAction {
     /// Start a new batch operation on matching workflows
     Start {
-        /// Operation type: terminate, cancel, send_event, reset. (No `-o`:
+        /// Operation type: terminate, cancel, send_event. (No `-o`:
         /// that is the global --output.)
         #[arg(long)]
         operation: String,
-
-        /// Namespace to target
-        #[arg(long, default_value = "default")]
-        namespace: String,
 
         /// Filter by workflow status (e.g., running, failed, completed)
         #[arg(long)]
@@ -72,10 +68,6 @@ pub enum BatchAction {
         /// Event payload as JSON string (for send_event operation)
         #[arg(long)]
         event_payload: Option<String>,
-
-        /// Reset to event ID (required for reset operation)
-        #[arg(long)]
-        reset_event_id: Option<i64>,
 
         /// Skip confirmation prompt
         #[arg(long, short = 'f')]
@@ -116,20 +108,21 @@ pub async fn execute(cmd: BatchCommand, global_config: &GlobalConfig) -> Result<
     match cmd.action {
         BatchAction::Start {
             operation,
-            namespace,
             status,
             workflow_type,
             rate,
             reason,
             event_name,
             event_payload,
-            reset_event_id,
             force,
         } => {
-            // Validate operation type
-            if !["terminate", "cancel", "send_event", "reset"].contains(&operation.as_str()) {
+            // The namespace of every other command: --namespace (the global
+            // flag), ORCHER_NAMESPACE, the context's, else `default`.
+            let namespace = global_config.resolved_namespace();
+            // Validate operation type. The engine has no batch reset.
+            if !["terminate", "cancel", "send_event"].contains(&operation.as_str()) {
                 return Err(CliError::invalid_input(format!(
-                    "Invalid operation type: '{}'. Must be one of: terminate, cancel, send_event, reset",
+                    "Invalid operation type: '{}'. Must be one of: terminate, cancel, send_event",
                     operation
                 )));
             }
@@ -176,9 +169,6 @@ pub async fn execute(cmd: BatchCommand, global_config: &GlobalConfig) -> Result<
             if let Some(ep) = &event_payload {
                 body["eventPayload"] =
                     serde_json::from_str(ep).unwrap_or(serde_json::Value::String(ep.clone()));
-            }
-            if let Some(re) = reset_event_id {
-                body["resetEventId"] = serde_json::Value::Number(re.into());
             }
             if let Some(r) = &reason {
                 body["resetReason"] = serde_json::Value::String(r.clone());

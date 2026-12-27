@@ -112,6 +112,16 @@ impl GlobalConfig {
     pub fn get_namespace(&self) -> Option<String> {
         self.namespace.clone()
     }
+
+    /// The namespace a command acts in: `--namespace`, else `ORCHER_NAMESPACE`,
+    /// else the context's (the one named with `--context`, else the current
+    /// one), else `default`. The same order every command connecting to the
+    /// engine uses.
+    pub fn resolved_namespace(&self) -> String {
+        crate::client::connection::ConnectionManager::from_config(self)
+            .namespace()
+            .to_string()
+    }
 }
 
 /// Parse duration string (e.g., "30d", "1h", "30m")

@@ -106,8 +106,9 @@ pub enum WorkflowCommands {
         #[arg(short = 'A', long = "all-namespaces")]
         all_namespaces: bool,
 
-        /// Advanced query filter (SQL-like syntax)
-        #[arg(long = "query")]
+        /// Advanced query filter (SQL-like syntax). Put the type and status
+        /// in the query: it can't be combined with --type or --status.
+        #[arg(long = "query", conflicts_with_all = ["workflow_type", "status"])]
         query: Option<String>,
 
         /// Show full IDs and absolute timestamps
@@ -389,10 +390,7 @@ fn get_grpc_address(global_config: &GlobalConfig) -> Result<String> {
 }
 
 fn get_namespace(global_config: &GlobalConfig) -> String {
-    global_config
-        .namespace
-        .clone()
-        .unwrap_or_else(|| "default".to_string())
+    global_config.resolved_namespace()
 }
 
 /// List workflow executions

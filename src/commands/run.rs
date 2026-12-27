@@ -28,9 +28,7 @@ pub async fn execute(
     let (workflow_type, task_queue) = parse_workflow_identifier(&workflow)?;
 
     // Get namespace from environment or config
-    let namespace = environment
-        .or_else(|| global_config.get_namespace())
-        .unwrap_or_else(|| "default".to_string());
+    let namespace = environment.unwrap_or_else(|| global_config.resolved_namespace());
 
     // Create gRPC client with smart detection
     let mut client = crate::client::connection::connect_grpc_in(global_config, &namespace).await?;

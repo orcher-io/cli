@@ -234,15 +234,9 @@ pub async fn execute(cmd: ServerCommand, global_config: &GlobalConfig) -> Result
             let manager = ConnectionManager::from_config(global_config);
             let grpc_addr = grpc_addr.unwrap_or_else(|| manager.grpc_addr().to_string());
             let gateway = gateway_http_addr.or_else(|| manager.configured_http_addr());
-            server_status(
-                verbose,
-                output,
-                grpc_addr,
-                orchestrator_http_addr.unwrap_or_else(local_health_addr),
-                gateway,
-                global_config,
-            )
-            .await
+            let health = orchestrator_http_addr
+                .unwrap_or_else(|| health_addr_for(&grpc_addr, manager.http_addr()));
+            server_status(verbose, output, grpc_addr, health, gateway, global_config).await
         }
         ServerCommands::Restart {
             grpc_only,
@@ -265,6 +259,22 @@ pub async fn execute(cmd: ServerCommand, global_config: &GlobalConfig) -> Result
             )
             .await
         }
+    }
+}
+
+/// The health address of the engine at `grpc_addr`: the local engine's when
+/// that is a loopback address, else `http_addr`, the HTTP address derived
+/// from it. Never the local engine's for a remote one, which would report a
+/// local engine's health as the remote's.
+fn health_addr_for(grpc_addr: &str, http_addr: &str) -> String {
+    let host = url::Url::parse(&crate::client::plaintext::with_scheme(grpc_addr))
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string));
+    match host.as_deref() {
+        Some("localhost") | Some("127.0.0.1") | Some("[::1]") | Some("::1") | None => {
+            local_health_addr()
+        }
+        Some(_) => http_addr.to_string(),
     }
 }
 
@@ -360,8 +370,9 @@ async fn server_status(
         gateway_check
     );
 
-    // The engine is up if either its gRPC port or its health endpoint answers.
-    let orchestrator_healthy = grpc_status.healthy || orchestrator_http_status.healthy;
+    // The engine is up when the gRPC address commands use answers: a health
+    // endpoint that answers while it does not leaves every command failing.
+    let orchestrator_healthy = grpc_status.healthy;
     // A gateway that is not configured does not count against the total.
     let gateway_healthy = gateway_status.as_ref().map_or(true, |g| g.healthy);
     let all_healthy = orchestrator_healthy && gateway_healthy;
@@ -776,5 +787,20 @@ mod tests {
         )
         .await;
         assert!(result.is_ok());
+    }
+
+    /// A remote engine's health is read from its own address, never the
+    /// local engine's.
+    #[test]
+    fn a_remote_engine_is_checked_at_its_own_address() {
+        assert_eq!(
+            health_addr_for(
+                "https://prod.example.com:50051",
+                "https://prod.example.com:8080"
+            ),
+            "https://prod.example.com:8080"
+        );
+        assert!(health_addr_for("http://localhost:50051", "http://x:1")
+            .starts_with("http://localhost:"));
     }
 }
