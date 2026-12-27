@@ -1,12 +1,12 @@
 name: Retry
 
-# Release check and release jobs that GitHub cancelled because no runner took
-# them, as happens when it is short of arm64 Macs, are re-run here until they
-# run or are three days old. It starts when a run completes without success,
-# re-runs what found no runner, and looks again every five minutes until
-# nothing it re-ran is still under way. A re-run started with the workflow
-# token starts no workflow_run of its own, hence the loop. The schedule is a
-# second way in, as GitHub can delay or drop scheduled runs.
+# Release check, release and install check jobs that GitHub cancelled because
+# no runner took them, as happens when it is short of arm64 Macs, are re-run
+# here until they run or are three days old. It starts when a run completes
+# without success, re-runs what found no runner, and looks again every five
+# minutes until nothing it re-ran is still under way. A re-run started with
+# the workflow token starts no workflow_run of its own, hence the loop. The
+# schedule is a second way in, as GitHub can delay or drop scheduled runs.
 #
 # Only jobs cancelled for want of a runner are re-run. A job that failed, or
 # that someone cancelled, is left as it is, and so is a run of a commit that
@@ -21,7 +21,7 @@ name: Retry
 
 on:
   workflow_run:
-    workflows: [Release check, Release]
+    workflows: [Release check, Release, Install check]
     types: [completed]
   schedule:
     - cron: "53 * * * *"
@@ -48,7 +48,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           BRANCH: ${{ github.event.repository.default_branch }}
-          WORKFLOWS: release-check.yml release.yml
+          WORKFLOWS: release-check.yml release.yml install-check.yml
           THIS: retry.yml
         run: |
           set -uo pipefail
