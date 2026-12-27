@@ -61,7 +61,8 @@ async fn login(
     global_config: &GlobalConfig,
 ) -> Result<()> {
     let config = load_or_create_config()?;
-    let server_url = login_url(server, method, &config)?;
+    let named = named_context(global_config, &config)?;
+    let server_url = login_url(server, method, &config, named)?;
     if !global_config.quiet {
         println!("Logging in to {}", server_url);
     }
@@ -76,13 +77,42 @@ async fn login(
     }
 }
 
-/// Where to log in: `--server`, else the current context. An API key is
+/// The context `--context` (or `ORCHER_CONTEXT`) names, which must exist;
+/// `None` for the current one.
+fn named_context<'a>(global_config: &'a GlobalConfig, config: &Config) -> Result<Option<&'a str>> {
+    match global_config.context.as_deref() {
+        Some(name) if !config.contexts.contains_key(name) => Err(CliError::Config {
+            message: format!(
+                "No context named '{name}'. List them with `orcher config get-contexts`."
+            ),
+            source: None,
+        }),
+        named => Ok(named),
+    }
+}
+
+/// The context a command acts on: the one named with `--context`, else the
+/// current one.
+fn context_name(global_config: &GlobalConfig, config: &Config) -> Result<String> {
+    Ok(named_context(global_config, config)?
+        .map(str::to_string)
+        .unwrap_or_else(|| config.current_context.clone()))
+}
+
+/// Where to log in: `--server`, else the context named with `--context`, else
+/// the current context. An API key is
 /// checked against the context's engine (`server`); password and device
 /// login go to its gateway (`api`), or to its server when that is a remote
 /// (`https://`) one, never to a local gRPC port. With none of these there is
 /// no default address to fall back on, so it says what to pass.
-fn login_url(server: Option<&str>, method: LoginMethod, config: &Config) -> Result<Url> {
-    let current = config.contexts.get(&config.current_context);
+fn login_url(
+    server: Option<&str>,
+    method: LoginMethod,
+    config: &Config,
+    named: Option<&str>,
+) -> Result<Url> {
+    let context_name = named.unwrap_or(&config.current_context);
+    let current = config.contexts.get(context_name);
     let from_context = current.and_then(|c| match method {
         LoginMethod::Token => Some(c.server.clone()),
         LoginMethod::Password | LoginMethod::Device => c
@@ -100,12 +130,12 @@ fn login_url(server: Option<&str>, method: LoginMethod, config: &Config) -> Resu
                     "No server to log in to: the current context '{}' does not exist. \
                      Pass --server <engine address>, or choose a context with \
                      `orcher config use-context <name>`.",
-                    config.current_context
+                    context_name
                 ),
                 LoginMethod::Password | LoginMethod::Device => format!(
-                    "No server to log in to: the current context '{}' has no gateway. \
+                    "No server to log in to: the context '{}' has no gateway. \
                      Pass --server <gateway address>.",
-                    config.current_context
+                    context_name
                 ),
             },
             source: None,
@@ -123,7 +153,7 @@ fn login_url(server: Option<&str>, method: LoginMethod, config: &Config) -> Resu
 async fn login_with_device_flow(
     server_url: &Url,
     provider: &str,
-    _global_config: &GlobalConfig,
+    global_config: &GlobalConfig,
 ) -> Result<()> {
     println!("🔐 Authenticating with {} using device flow...\n", provider);
 
@@ -207,6 +237,7 @@ async fn login_with_device_flow(
                     &refresh_token,
                     &user.email,
                     server_url,
+                    global_config.context.as_deref(),
                 )?;
 
                 return Ok(());
@@ -282,7 +313,7 @@ async fn login_with_token(server_url: &Url, global_config: &GlobalConfig) -> Res
             error_code: None,
         })?;
 
-    let context_name = save_token_to_config(&token, server_url)?;
+    let context_name = save_token_to_config(&token, server_url, global_config.context.as_deref())?;
     if !global_config.quiet {
         println!("✓ Logged in; using context '{}'", context_name);
     }
@@ -308,7 +339,7 @@ fn unreachable_engine(e: CliError) -> CliError {
 async fn login_with_credentials(
     server_url: &Url,
     username: Option<&str>,
-    _global_config: &GlobalConfig,
+    global_config: &GlobalConfig,
 ) -> Result<()> {
     let username = if let Some(user) = username {
         user.to_string()
@@ -342,7 +373,7 @@ async fn login_with_credentials(
             println!("✓ Login successful for user: {}", username);
 
             // Save authentication to configuration
-            save_credentials_to_config(&token_auth, server_url)?;
+            save_credentials_to_config(&token_auth, server_url, global_config.context.as_deref())?;
             Ok(())
         }
         Err(e) => Err(CliError::Auth {
@@ -353,11 +384,11 @@ async fn login_with_credentials(
 }
 
 /// Logout and clear stored authentication
-async fn logout(_global_config: &GlobalConfig) -> Result<()> {
+async fn logout(global_config: &GlobalConfig) -> Result<()> {
     let mut config = load_or_create_config()?;
 
-    // Get current context
-    let current_context_name = &config.current_context.clone();
+    // The context named with --context, else the current one
+    let current_context_name = &context_name(global_config, &config)?;
     if let Some(context) = config.contexts.get_mut(current_context_name) {
         // Clear authentication information
         context.auth = AuthConfig {
@@ -375,7 +406,7 @@ async fn logout(_global_config: &GlobalConfig) -> Result<()> {
     }
 
     // Clear credentials from secure storage
-    let storage = crate::secure_storage::SecureStorage::new(&config.current_context)?;
+    let storage = crate::secure_storage::SecureStorage::new(current_context_name)?;
     if let Err(e) = storage.delete_all() {
         eprintln!(
             "Warning: Failed to clear credentials from secure storage: {}",
@@ -387,8 +418,11 @@ async fn logout(_global_config: &GlobalConfig) -> Result<()> {
 }
 
 /// Display current authentication status
-async fn status(_global_config: &GlobalConfig) -> Result<()> {
-    let config = load_or_create_config()?;
+async fn status(global_config: &GlobalConfig) -> Result<()> {
+    let mut config = load_or_create_config()?;
+    // Report on the context named with --context, else the current one. Only
+    // read here, never saved, so the current context stays as it is.
+    config.current_context = context_name(global_config, &config)?;
 
     let current_context = config
         .contexts
@@ -482,11 +516,12 @@ fn save_device_tokens_to_config(
     refresh_token: &str,
     username: &str,
     server_url: &Url,
+    named: Option<&str>,
 ) -> Result<()> {
     let mut config = load_or_create_config()?;
 
     // Find or create context for this server
-    let context_name = find_or_create_context_for_server(&mut config, server_url)?;
+    let context_name = login_context(&mut config, server_url, named)?;
 
     if let Some(context) = config.contexts.get_mut(&context_name) {
         context.auth = AuthConfig {
@@ -508,11 +543,11 @@ fn save_device_tokens_to_config(
 }
 
 /// Save token authentication to configuration and secure storage
-fn save_token_to_config(token: &str, server_url: &Url) -> Result<String> {
+fn save_token_to_config(token: &str, server_url: &Url, named: Option<&str>) -> Result<String> {
     let mut config = load_or_create_config()?;
 
     // Find or create context for this server
-    let context_name = find_or_create_context_for_server(&mut config, server_url)?;
+    let context_name = login_context(&mut config, server_url, named)?;
 
     if let Some(context) = config.contexts.get_mut(&context_name) {
         context.auth = AuthConfig {
@@ -536,11 +571,12 @@ fn save_token_to_config(token: &str, server_url: &Url) -> Result<String> {
 fn save_credentials_to_config(
     token_auth: &crate::client::auth::TokenAuth,
     server_url: &Url,
+    named: Option<&str>,
 ) -> Result<()> {
     let mut config = load_or_create_config()?;
 
     // Find or create context for this server
-    let context_name = find_or_create_context_for_server(&mut config, server_url)?;
+    let context_name = login_context(&mut config, server_url, named)?;
 
     if let Some(context) = config.contexts.get_mut(&context_name) {
         context.auth = AuthConfig {
@@ -561,6 +597,22 @@ fn save_credentials_to_config(
     }
 
     Ok(())
+}
+
+/// The context a login is saved to: the one named with `--context`, left as
+/// it is and not made current, else the server's own
+/// ([`find_or_create_context_for_server`]).
+fn login_context(config: &mut Config, server_url: &Url, named: Option<&str>) -> Result<String> {
+    match named {
+        Some(name) if config.contexts.contains_key(name) => Ok(name.to_string()),
+        Some(name) => Err(CliError::Config {
+            message: format!(
+                "No context named '{name}'. List them with `orcher config get-contexts`."
+            ),
+            source: None,
+        }),
+        None => find_or_create_context_for_server(config, server_url),
+    }
 }
 
 /// Find the context for a server, or create one, and make it current: a
@@ -644,10 +696,15 @@ async fn fetch_user_info_from_api(context: &Context, token: &str) -> Result<Stri
             if response.status().is_success() {
                 if let Ok(user_info) = response.json::<serde_json::Value>().await {
                     if let Some(email) = user_info.get("email").and_then(|e| e.as_str()) {
-                        // Cache the email in config
+                        // Cache the email in the context the token is
+                        // stored for, which need not be the current one
                         let mut config = load_or_create_config()?;
-                        if let Some(context_mut) = config.contexts.get_mut(&config.current_context)
-                        {
+                        let owner = context
+                            .auth
+                            .token_ref
+                            .clone()
+                            .unwrap_or_else(|| config.current_context.clone());
+                        if let Some(context_mut) = config.contexts.get_mut(&owner) {
                             context_mut.auth.username = Some(email.to_string());
                             let _ = config.save();
                         }
@@ -711,10 +768,10 @@ mod tests {
     fn password_login_goes_to_the_gateway() {
         let pw = LoginMethod::Password;
         let local = config_with("local", context("http://localhost:50051", None));
-        let err = login_url(None, pw, &local).unwrap_err().to_string();
+        let err = login_url(None, pw, &local, None).unwrap_err().to_string();
         assert!(err.contains("--server"), "{err}");
         assert_eq!(
-            login_url(Some("https://gw.example.com"), pw, &local)
+            login_url(Some("https://gw.example.com"), pw, &local, None)
                 .unwrap()
                 .as_str(),
             "https://gw.example.com/"
@@ -724,12 +781,12 @@ mod tests {
             context("https://engine.example.com", Some("https://gw.example.com")),
         );
         assert_eq!(
-            login_url(None, pw, &split).unwrap().as_str(),
+            login_url(None, pw, &split, None).unwrap().as_str(),
             "https://gw.example.com/"
         );
         let remote = config_with("prod", context("https://engine.example.com", None));
         assert_eq!(
-            login_url(None, LoginMethod::Device, &remote)
+            login_url(None, LoginMethod::Device, &remote, None)
                 .unwrap()
                 .as_str(),
             "https://engine.example.com/"
@@ -743,7 +800,7 @@ mod tests {
         let tok = LoginMethod::Token;
         let local = config_with("local", context("http://localhost:50051", None));
         assert_eq!(
-            login_url(None, tok, &local).unwrap().as_str(),
+            login_url(None, tok, &local, None).unwrap().as_str(),
             "http://localhost:50051/"
         );
         let split = config_with(
@@ -751,18 +808,18 @@ mod tests {
             context("https://engine.example.com", Some("https://gw.example.com")),
         );
         assert_eq!(
-            login_url(None, tok, &split).unwrap().as_str(),
+            login_url(None, tok, &split, None).unwrap().as_str(),
             "https://engine.example.com/"
         );
         assert_eq!(
-            login_url(Some("https://10.0.0.5:50051"), tok, &split)
+            login_url(Some("https://10.0.0.5:50051"), tok, &split, None)
                 .unwrap()
                 .as_str(),
             "https://10.0.0.5:50051/"
         );
         // Another machine without TLS would get the key in the clear.
         let _env = crate::client::CREDENTIAL_ENV.blocking_lock();
-        let err = login_url(Some("http://10.0.0.5:50051"), tok, &split)
+        let err = login_url(Some("http://10.0.0.5:50051"), tok, &split, None)
             .unwrap_err()
             .to_string();
         assert!(err.contains("not encrypted"), "{err}");
@@ -791,7 +848,9 @@ mod tests {
             LoginMethod::Password,
             LoginMethod::Device,
         ] {
-            let err = login_url(None, method, &config).unwrap_err().to_string();
+            let err = login_url(None, method, &config, None)
+                .unwrap_err()
+                .to_string();
             assert!(err.contains("No server to log in to"), "{err}");
             assert!(err.contains("--server"), "{err}");
             assert!(!err.contains("orcher.io"), "{err}");
@@ -817,6 +876,31 @@ mod tests {
         let again = find_or_create_context_for_server(&mut config, &cloud).unwrap();
         assert_eq!(again, "cloud");
         assert_eq!(config.contexts.len(), 2);
+    }
+
+    /// `--context` picks where to log in and where the login is saved, and
+    /// leaves the current context as it is.
+    #[test]
+    fn a_named_context_is_logged_in_without_becoming_current() {
+        let mut config = config_with("local", context("http://localhost:50051", None));
+        config.contexts.insert(
+            "prod".into(),
+            context("https://prod.example.com:50051", None),
+        );
+        let tok = LoginMethod::Token;
+        assert_eq!(
+            login_url(None, tok, &config, Some("prod"))
+                .unwrap()
+                .as_str(),
+            "https://prod.example.com:50051/"
+        );
+        let url: Url = "https://prod.example.com:50051".parse().unwrap();
+        assert_eq!(
+            login_context(&mut config, &url, Some("prod")).unwrap(),
+            "prod"
+        );
+        assert_eq!(config.current_context, "local");
+        assert!(login_context(&mut config, &url, Some("gone")).is_err());
     }
 
     #[tokio::test]

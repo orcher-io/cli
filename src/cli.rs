@@ -325,4 +325,35 @@ mod tests {
             Cli::try_parse_from(["orcher", "namespace", "update", "orders", "-r", "-1"]).is_err()
         );
     }
+
+    /// `batch start --namespace` is the global flag, so a batch without it
+    /// takes the context's namespace like every other command, not `default`.
+    #[test]
+    fn batch_namespace_is_the_global_flag() {
+        let parsed = Cli::try_parse_from([
+            "orcher",
+            "batch",
+            "start",
+            "--operation",
+            "cancel",
+            "--namespace",
+            "shop",
+        ])
+        .unwrap();
+        assert_eq!(parsed.namespace.as_deref(), Some("shop"));
+        let parsed =
+            Cli::try_parse_from(["orcher", "batch", "start", "--operation", "cancel"]).unwrap();
+        assert_eq!(parsed.namespace, None);
+    }
+
+    /// A query can't be narrowed by --type or --status, which it would drop.
+    #[test]
+    fn a_query_refuses_type_and_status() {
+        for extra in [["--type", "orders"], ["--status", "failed"]] {
+            let mut args = vec!["orcher", "workflow", "list", "--query", "status = 'failed'"];
+            args.extend(extra);
+            assert!(Cli::try_parse_from(args).is_err(), "{extra:?}");
+        }
+        assert!(Cli::try_parse_from(["orcher", "workflow", "list", "--type", "orders"]).is_ok());
+    }
 }
