@@ -1,0 +1,79 @@
+name: Current versions
+
+# Keeps what a new user gets from the CLI at the newest published versions: the
+# engine release `orcher dev start` and `orcher server start` run by default,
+# and the SDKs the `orcher new` projects depend on. Daily, and by hand: when one
+# is behind, .github/scripts/current-versions.sh moves it, and this opens (or
+# updates) a pull request and starts CI on its branch, whose e2e job runs every
+# command against that engine and builds and runs a project in each language.
+# It only reads public registries, so no credentials are needed.
+#
+# The title is a `fix`, so that merging it puts it in the next CLI release: until
+# a release, users still get the old versions.
+#
+# A pull request opened with GITHUB_TOKEN starts no pull_request workflows, so
+# CI is started on the branch with a workflow_dispatch, which it may; its
+# checks show on the pull request's commit.
+
+on:
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: current-versions
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BRANCH: fix/current-versions
+      TITLE: "fix: use the current engine and SDK versions"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Move the versions that are behind
+        run: |
+          set -euo pipefail
+          .github/scripts/current-versions.sh > "$RUNNER_TEMP/moved"
+          cat "$RUNNER_TEMP/moved"
+
+      - name: Open a pull request with them
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            echo "Everything is current."
+            exit 0
+          fi
+          git switch -C "$BRANCH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "$TITLE"
+          # The same change as yesterday's: leave the pull request and its checks alone.
+          if git fetch --quiet origin "$BRANCH" && git diff --quiet FETCH_HEAD HEAD; then
+            echo "The open branch already has these versions."
+          else
+            git push --force origin "$BRANCH"
+            gh workflow run ci.yml --ref "$BRANCH"
+          fi
+          {
+            echo "Moves what a new user gets from the CLI to the newest published versions:"
+            echo
+            sed 's/^/- /' "$RUNNER_TEMP/moved"
+            echo
+            echo "CI's e2e job runs every command against that engine, and builds and runs an \`orcher new\` project in each language."
+          } > "$RUNNER_TEMP/body.md"
+          number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr edit "$number" --body-file "$RUNNER_TEMP/body.md"
+          fi
