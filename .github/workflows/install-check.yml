@@ -1,22 +1,57 @@
 name: Install check
 
 # Installs a published release the way a user would, through every channel,
-# on clean runners, and runs it. Run it after a release has been published;
-# it checks what is on the registries, not what this checkout builds.
+# on clean runners, and runs it. It checks what is on the registries, not what
+# this checkout builds.
+#
+# Every day it checks the newest release if that came out in the last two days,
+# and on Mondays whatever its age, as a registry or a runner image can break an
+# install without a release. It isn't started by the release itself, because
+# PyPI waits for an approval and Homebrew for a pull request.
 
 on:
+  schedule:
+    - cron: "45 5 * * *"
+  push:
+    branches: [orcher/install-check-try]
   workflow_dispatch:
     inputs:
       version:
-        description: The published version to check, such as 0.1.0
-        required: true
+        description: The published version to check, such as 0.1.0 (default the newest)
+        required: false
         type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: install-check-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+    steps:
+      - name: Pick the version, or none when nothing is due
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANTED: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          read -r tag published < <(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '"\(.tag_name) \(.published_at)"')
+          age=$(( $(date +%s) - $(date -d "$published" +%s) ))
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$age" -gt 172800 ] && [ "$(date -u +%u)" != 1 ]; then
+            echo "$tag was checked when it came out"
+          else
+            echo "version=${WANTED:-${tag#v}}" >> "$GITHUB_OUTPUT"
+          fi
+
   install:
+    needs: version
+    if: needs.version.outputs.version != ''
     strategy:
       fail-fast: false
       matrix:
@@ -38,7 +73,7 @@ jobs:
     name: ${{ matrix.channel }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     env:
-      VERSION: ${{ inputs.version }}
+      VERSION: ${{ needs.version.outputs.version }}
     defaults:
       run:
         shell: bash
