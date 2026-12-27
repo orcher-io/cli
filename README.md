@@ -68,7 +68,7 @@ Start a local engine. It needs [Docker](https://docs.docker.com/get-docker/), an
 orcher dev start                           # the engine on localhost:50051
 ```
 
-Run a worker against it (the [quickstart](https://github.com/orcher-io/quickstart) has one in Python, TypeScript and Rust), then:
+Run a worker against it (the [quickstart](https://github.com/orcher-io/quickstart) has one in Python, TypeScript, Rust, Go and Java), then:
 
 ```bash
 orcher workflow start order --task-queue quickstart-python --id order-1001 --input '"order-1001"'
@@ -129,7 +129,7 @@ Run `orcher <command> --help` for every flag and more examples.
 | | `ORCHER_CREDENTIAL_STORE` | the OS keychain | `file` keeps logins in `credentials` beside the config file (owner-only), as happens anyway where there is no keychain |
 | `-o`, `--output` | | `table` | `table`, `json`, `yaml` or `name` |
 
-The local engine's ports are bound to `127.0.0.1`: it runs without authentication unless its config file turns it on. Published anywhere else (`--host 0.0.0.0`), a current engine refuses to start without authentication, so turn it on in the file given with `--config`. `orcher dev start` and `orcher server start` take `--engine-version` (default `0.7.7`) to run another engine release, and other ports when the defaults, 50051 and 8080, are taken. `orcher server start --database-url` points the engine at an existing PostgreSQL database instead of starting one; without the flag it uses `DATABASE_URL` when that is set, and says so, with the database's host, port and name.
+The local engine's ports are bound to `127.0.0.1`: it runs without authentication unless its config file turns it on. Published anywhere else (`--host 0.0.0.0`), a current engine refuses to start without authentication, so turn it on in the file given with `--config`. `orcher dev start` and `orcher server start` take `--engine-version` (default `0.7.20`) to run another engine release, and other ports when the defaults, 50051 and 8080, are taken. `orcher server start --database-url` points the engine at an existing PostgreSQL database instead of starting one; without the flag it uses `DATABASE_URL` when that is set, and says so, with the database's host, port and name.
 
 Engines from 0.7.0 serve the dashboard on the HTTP port: `orcher dev start` lists it as `Dashboard  http://localhost:8080` (and `orcher dev status -o json` as `engine.dashboard`), `--open` opens it in a browser, and `--no-ui` starts the engine without it. It asks for no login while the engine runs without authentication.
 
