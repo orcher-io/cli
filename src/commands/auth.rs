@@ -399,20 +399,21 @@ async fn logout(global_config: &GlobalConfig) -> Result<()> {
         };
 
         config.save()?;
-
-        println!("✓ Logged out from context '{}'", current_context_name);
     } else {
         return Err(CliError::NoCurrentContext);
     }
 
-    // Clear credentials from secure storage
+    // Say so only once the credentials are deleted.
     let storage = crate::secure_storage::SecureStorage::new(current_context_name)?;
     if let Err(e) = storage.delete_all() {
         eprintln!(
-            "Warning: Failed to clear credentials from secure storage: {}",
-            e
+            "Not logged out from context '{}': its key is still stored. Unlock the keychain, \
+             then run `orcher auth logout` again.",
+            current_context_name
         );
+        return Err(e);
     }
+    println!("✓ Logged out from context '{}'", current_context_name);
 
     Ok(())
 }

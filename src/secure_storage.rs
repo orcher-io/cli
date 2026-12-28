@@ -90,11 +90,15 @@ impl SecureStorage {
     /// Delete all stored credentials for this context
     ///
     /// This removes access token, refresh token, and password.
+    ///
+    /// # Errors
+    ///
+    /// Tries all three, then returns the first error.
     pub fn delete_all(&self) -> Result<()> {
-        let _ = self.delete_token();
-        let _ = self.delete_refresh_token();
-        let _ = self.delete_password();
-        Ok(())
+        let token = self.delete_token();
+        let refresh_token = self.delete_refresh_token();
+        let password = self.delete_password();
+        token.and(refresh_token).and(password)
     }
 
     /// Store a credential in the keychain, or in the credentials file when
@@ -131,14 +135,15 @@ impl SecureStorage {
             .cloned())
     }
 
-    /// Delete a credential wherever it is stored.
+    /// Delete a credential wherever it is stored. Where there is a keychain
+    /// but the credential can't be deleted from it (it is locked, say), that
+    /// is an error, after it has been deleted from the file.
     fn delete(&self, kind: &str) -> Result<()> {
-        if !file_store_forced() {
-            match self.entry(kind).and_then(|e| e.delete_credential()) {
-                Ok(_) | Err(keyring::Error::NoEntry) => {}
-                Err(e) => tracing::debug!("keychain unavailable ({}); using the file", e),
-            }
-        }
+        let keychain = if file_store_forced() {
+            Ok(())
+        } else {
+            self.delete_from_keychain(kind)
+        };
         CredentialsFile::update(|creds| {
             if let Some(c) = creds.get_mut(&self.context) {
                 c.remove(kind);
@@ -146,7 +151,34 @@ impl SecureStorage {
                     creds.remove(&self.context);
                 }
             }
-        })
+        })?;
+        keychain
+    }
+
+    fn delete_from_keychain(&self, kind: &str) -> Result<()> {
+        if let Err(e) = Entry::store_status() {
+            tracing::debug!("no keychain ({}); using the file", e);
+            return Ok(());
+        }
+        let deleted = match self.entry(kind).and_then(|e| e.delete_credential()) {
+            // Several items carry this service and user name, which only the
+            // CLI uses: all of them go.
+            Err(keyring::Error::Ambiguous(entries)) => {
+                let mut deleted = Ok(());
+                for entry in entries {
+                    deleted = deleted.and(entry.delete_credential());
+                }
+                deleted
+            }
+            deleted => deleted,
+        };
+        match deleted {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(CliError::Keychain {
+                message: format!("Could not delete a credential from the OS keychain: {}", e),
+                source: Some(Box::new(e)),
+            }),
+        }
     }
 
     /// The keychain entry for a kind of credential. Fails where there is no
