@@ -83,3 +83,5 @@ inherits = "release"
 [dev-dependencies]
 # A stand-in HTTP server, for the commands only a cloud gateway serves.
 mockito = "1"
+# The mock keychain of the library `keyring` is built on.
+keyring-core = "1"

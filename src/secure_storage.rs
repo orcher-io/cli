@@ -90,11 +90,15 @@ impl SecureStorage {
     /// Delete all stored credentials for this context
     ///
     /// This removes access token, refresh token, and password.
+    ///
+    /// # Errors
+    ///
+    /// Tries all three, then returns the first error.
     pub fn delete_all(&self) -> Result<()> {
-        let _ = self.delete_token();
-        let _ = self.delete_refresh_token();
-        let _ = self.delete_password();
-        Ok(())
+        let token = self.delete_token();
+        let refresh_token = self.delete_refresh_token();
+        let password = self.delete_password();
+        token.and(refresh_token).and(password)
     }
 
     /// Store a credential in the keychain, or in the credentials file when
@@ -131,14 +135,15 @@ impl SecureStorage {
             .cloned())
     }
 
-    /// Delete a credential wherever it is stored.
+    /// Delete a credential wherever it is stored. Where there is a keychain
+    /// but the credential can't be deleted from it (it is locked, say), that
+    /// is an error, after it has been deleted from the file.
     fn delete(&self, kind: &str) -> Result<()> {
-        if !file_store_forced() {
-            match self.entry(kind).and_then(|e| e.delete_credential()) {
-                Ok(_) | Err(keyring::Error::NoEntry) => {}
-                Err(e) => tracing::debug!("keychain unavailable ({}); using the file", e),
-            }
-        }
+        let keychain = if file_store_forced() {
+            Ok(())
+        } else {
+            self.delete_from_keychain(kind)
+        };
         CredentialsFile::update(|creds| {
             if let Some(c) = creds.get_mut(&self.context) {
                 c.remove(kind);
@@ -146,6 +151,19 @@ impl SecureStorage {
                     creds.remove(&self.context);
                 }
             }
+        })?;
+        keychain
+    }
+
+    fn delete_from_keychain(&self, kind: &str) -> Result<()> {
+        if let Err(e) = Entry::store_status() {
+            tracing::debug!("no keychain ({}); using the file", e);
+            return Ok(());
+        }
+        let deleted = self.entry(kind).and_then(|e| e.delete_credential());
+        all_deleted(deleted).map_err(|e| CliError::Keychain {
+            message: format!("Could not delete a credential from the OS keychain: {}", e),
+            source: Some(Box::new(e)),
         })
     }
 
@@ -158,6 +176,23 @@ impl SecureStorage {
             return Err(keyring::Error::NoStorageAccess(e.to_string().into()));
         }
         Entry::new(SERVICE_NAME, &format!("{}:{}", self.context, kind))
+    }
+}
+
+/// Completes a delete from the keychain. Where several items carry the service
+/// and user name, which only the CLI uses, all of them are deleted. The error
+/// is the first one that left an item in place.
+fn all_deleted(deleted: keyring::Result<()>) -> keyring::Result<()> {
+    match deleted {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(keyring::Error::Ambiguous(entries)) => {
+            let mut all = Ok(());
+            for entry in entries {
+                all = all.and(all_deleted(entry.delete_credential()));
+            }
+            all
+        }
+        Err(e) => Err(e),
     }
 }
 
@@ -270,6 +305,7 @@ pub fn is_available() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use keyring_core::api::CredentialStoreApi;
 
     #[test]
     fn test_secure_storage_creation() {
@@ -284,6 +320,52 @@ mod tests {
         // We can't assert true because CI might not have keychain access
         // but we can verify the function doesn't panic
         println!("Keychain available: {}", available);
+    }
+
+    /// Two items in mock keychains that carry the same service and user name,
+    /// and the answer to a delete that matches both.
+    fn two_items() -> (Vec<keyring_core::Entry>, keyring::Result<()>) {
+        let mut items = Vec::new();
+        let mut matches = Vec::new();
+        for _ in 0..2 {
+            let store = keyring_core::mock::Store::new().unwrap();
+            let entry = || store.build(SERVICE_NAME, "cloud:access_token", None);
+            items.push(entry().unwrap());
+            matches.push(entry().unwrap());
+        }
+        for item in &items {
+            item.set_password("access-1").unwrap();
+        }
+        (items, Err(keyring::Error::Ambiguous(matches)))
+    }
+
+    #[test]
+    fn every_matching_item_is_deleted() {
+        let (items, both_match) = two_items();
+        all_deleted(both_match).unwrap();
+        for item in &items {
+            assert!(matches!(item.get_password(), Err(keyring::Error::NoEntry)));
+        }
+    }
+
+    #[test]
+    fn a_refused_delete_is_an_error() {
+        let refused = || keyring::Error::NoStorageAccess("refused".into());
+        assert!(all_deleted(Err(refused())).is_err());
+
+        let (items, both_match) = two_items();
+        let mock: &keyring_core::mock::Cred = items[0].as_any().downcast_ref().unwrap();
+        mock.set_error(refused());
+        assert!(all_deleted(both_match).is_err());
+        assert!(
+            matches!(items[1].get_password(), Err(keyring::Error::NoEntry)),
+            "the other item is deleted all the same"
+        );
+    }
+
+    #[test]
+    fn nothing_to_delete_is_not_an_error() {
+        assert!(all_deleted(Err(keyring::Error::NoEntry)).is_ok());
     }
 
     /// Runs `body` with credentials kept in a file of its own.

@@ -1881,6 +1881,7 @@ dependencies = [
  "indicatif",
  "jiff",
  "keyring",
+ "keyring-core",
  "libc",
  "mockito",
  "open",
