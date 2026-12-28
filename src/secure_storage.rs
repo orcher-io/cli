@@ -101,7 +101,7 @@ impl SecureStorage {
     /// there is no keychain to use.
     fn store(&self, kind: &str, value: &str) -> Result<()> {
         if !file_store_forced() {
-            match self.get_entry(kind)?.set_password(value) {
+            match self.entry(kind).and_then(|e| e.set_password(value)) {
                 Ok(()) => return Ok(()),
                 Err(e) => warn_falling_back(&e),
             }
@@ -117,7 +117,7 @@ impl SecureStorage {
     /// A credential from the keychain, else from the credentials file.
     fn get(&self, kind: &str) -> Result<Option<String>> {
         if !file_store_forced() {
-            match self.get_entry(kind)?.get_password() {
+            match self.entry(kind).and_then(|e| e.get_password()) {
                 Ok(value) => return Ok(Some(value)),
                 // Not in the keychain: it may have been saved to the file
                 // when the keychain could not be used.
@@ -134,7 +134,7 @@ impl SecureStorage {
     /// Delete a credential wherever it is stored.
     fn delete(&self, kind: &str) -> Result<()> {
         if !file_store_forced() {
-            match self.get_entry(kind)?.delete_password() {
+            match self.entry(kind).and_then(|e| e.delete_credential()) {
                 Ok(_) | Err(keyring::Error::NoEntry) => {}
                 Err(e) => tracing::debug!("keychain unavailable ({}); using the file", e),
             }
@@ -149,15 +149,15 @@ impl SecureStorage {
         })
     }
 
-    /// Get a keyring entry for a specific credential type
-    fn get_entry(&self, credential_type: &str) -> Result<Entry> {
-        // A unique username for this context and credential type
-        let username = format!("{}:{}", self.context, credential_type);
-
-        Entry::new(SERVICE_NAME, &username).map_err(|e| CliError::Keychain {
-            message: format!("Failed to create keyring entry: {}", e),
-            source: Some(Box::new(e)),
-        })
+    /// The keychain entry for a kind of credential. Fails where there is no
+    /// keychain; callers then use the credentials file.
+    fn entry(&self, kind: &str) -> keyring::Result<Entry> {
+        // Where there is no keychain, `Entry::new` only says that no store was
+        // set; the reason is in the store's status.
+        if let Err(e) = Entry::store_status() {
+            return Err(keyring::Error::NoStorageAccess(e.to_string().into()));
+        }
+        Entry::new(SERVICE_NAME, &format!("{}:{}", self.context, kind))
     }
 }
 
