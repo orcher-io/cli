@@ -374,7 +374,7 @@ async fn server_status(
     // endpoint that answers while it does not leaves every command failing.
     let orchestrator_healthy = grpc_status.healthy;
     // A gateway that is not configured does not count against the total.
-    let gateway_healthy = gateway_status.as_ref().map_or(true, |g| g.healthy);
+    let gateway_healthy = gateway_status.as_ref().is_none_or(|g| g.healthy);
     let all_healthy = orchestrator_healthy && gateway_healthy;
 
     let gateway_json = match &gateway_status {
