@@ -3,7 +3,8 @@
 //! The project's language is detected from its files (see
 //! [`Language::detect`]). `--dry-run` only checks that it builds; otherwise
 //! its own test runs against the engine the CLI points at, which is passed on
-//! as `ORCHER_SERVER`, `ORCHER_NAMESPACE` and, when set, `ORCHER_API_KEY`.
+//! as `ORCHER_SERVER_URL` (and `ORCHER_SERVER`, which projects made before
+//! it read), `ORCHER_NAMESPACE` and, when set, `ORCHER_API_KEY`.
 
 use crate::client::connection::ConnectionManager;
 use crate::commands::new::Language;
@@ -135,6 +136,7 @@ pub async fn execute(
         let mut cmd = Command::new(&s.program);
         cmd.args(&s.args)
             .current_dir(&project_path)
+            .env("ORCHER_SERVER_URL", manager.grpc_addr())
             .env("ORCHER_SERVER", manager.grpc_addr())
             .env("ORCHER_NAMESPACE", &namespace)
             .env("ORCHER_ENV", &namespace)

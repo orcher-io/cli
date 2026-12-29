@@ -70,27 +70,22 @@ impl ConnectionManager {
     /// Create a new connection manager from global config
     ///
     /// Server URL resolution priority:
-    /// 1. `--server` flag (config.server)
-    /// 2. `ORCHER_SERVER` environment variable
-    /// 3. Context config from ~/.orcher/config.yaml
-    /// 4. Default: http://localhost:50051
+    /// 1. `--server`, `ORCHER_SERVER_URL`, or the deprecated `ORCHER_SERVER`
+    ///    (config.server, see `cli::deprecated_server_env`)
+    /// 2. Context config from ~/.orcher/config.yaml
+    /// 3. Default: http://localhost:50051
     pub fn from_config(config: &GlobalConfig) -> Self {
         // Priority 1: --server flag
         let grpc_addr = if let Some(server) = &config.server {
             debug!("Using server from --server flag: {}", server);
             normalize_server_url(server)
         }
-        // Priority 2: ORCHER_SERVER env var
-        else if let Ok(server) = std::env::var("ORCHER_SERVER") {
-            debug!("Using server from ORCHER_SERVER env var: {}", server);
-            normalize_server_url(&server)
-        }
-        // Priority 3: Context config
+        // Priority 2: Context config
         else if let Some(server) = Self::load_server_from_context(config) {
             debug!("Using server from context config: {}", server);
             server
         }
-        // Priority 4: Default
+        // Priority 3: Default
         else {
             debug!("Using default server: {}", DEFAULT_GRPC_ADDR);
             DEFAULT_GRPC_ADDR.to_string()
@@ -392,7 +387,7 @@ impl ConnectionManager {
 }
 
 /// Connect to the gRPC orchestrator using settings resolved from the global
-/// config (`--server`/`ORCHER_SERVER`/context). Shared by every operation
+/// config (`--server`/`ORCHER_SERVER_URL`/`ORCHER_SERVER`/context). Shared by every operation
 /// command in place of per-command connect helpers.
 pub async fn connect_grpc(global_config: &GlobalConfig) -> Result<OrcherGrpcClient> {
     ConnectionManager::from_config(global_config)
@@ -559,6 +554,7 @@ mod tests {
     async fn test_connection_manager_default() {
         // Clear env vars that might interfere
         std::env::remove_var("ORCHER_SERVER");
+        std::env::remove_var("ORCHER_SERVER_URL");
         std::env::remove_var("ORCHER_NAMESPACE");
 
         let config = GlobalConfig::default();

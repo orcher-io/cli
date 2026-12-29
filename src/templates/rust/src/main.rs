@@ -14,7 +14,9 @@ const TASK_QUEUE: &str = "{{task_queue}}";
 /// Where the engine is. `orcher` sets these for `orcher test`; export them
 /// yourself to point the worker and the starter elsewhere.
 fn server_url() -> String {
-    std::env::var("ORCHER_SERVER").unwrap_or_else(|_| "http://localhost:50051".to_string())
+    std::env::var("ORCHER_SERVER_URL")
+        .or_else(|_| std::env::var("ORCHER_SERVER"))
+        .unwrap_or_else(|_| "http://localhost:50051".to_string())
 }
 
 fn namespace() -> String {

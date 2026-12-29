@@ -58,8 +58,9 @@ pub struct Cli {
     #[arg(long, global = true, env = "ORCHER_REDIS_URL", hide = true)]
     pub redis_url: Option<String>,
 
-    /// Server URL (gRPC endpoint) - overrides context config
-    #[arg(long, global = true, env = "ORCHER_SERVER")]
+    /// Server URL (gRPC endpoint) - overrides context config. Also read from
+    /// ORCHER_SERVER, deprecated
+    #[arg(long, global = true, env = "ORCHER_SERVER_URL")]
     pub server: Option<String>,
 
     /// REST API URL (the engine's HTTP port) - overrides context config
@@ -205,13 +206,78 @@ EXAMPLES:
     },
 }
 
+/// The address in `ORCHER_SERVER`, the name read before, when neither
+/// `ORCHER_SERVER_URL` nor `--server` gives one. `main` copies it into
+/// `ORCHER_SERVER_URL` before the arguments are parsed, so every `--server`
+/// of every command (the global one, `auth login`'s, `config set-context`'s)
+/// honours the old name as it did.
+pub fn deprecated_server_env(
+    args: &[String],
+    env: impl Fn(&str) -> Option<String>,
+) -> Option<String> {
+    let set = |name: &str| env(name).filter(|s| !s.trim().is_empty());
+    let flag = args
+        .iter()
+        .any(|a| a == "--server" || a.starts_with("--server="));
+    if flag || set(crate::constants::SERVER_URL_ENV).is_some() {
+        return None;
+    }
+    set(crate::constants::DEPRECATED_SERVER_URL_ENV)
+}
+
+/// Says that `ORCHER_SERVER` is deprecated, on stderr.
+pub fn warn_deprecated_server_env() {
+    eprintln!(
+        "{}",
+        console::style(
+            "warning: ORCHER_SERVER is deprecated and will stop being read: set ORCHER_SERVER_URL instead"
+        )
+        .yellow()
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn env(vars: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+        move |name| {
+            vars.iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| v.to_string())
+        }
+    }
+
+    #[test]
+    fn orcher_server_is_read_when_nothing_newer_is_set() {
+        assert_eq!(
+            deprecated_server_env(&[], env(&[("ORCHER_SERVER", "http://old:1")])),
+            Some("http://old:1".to_string())
+        );
+        assert_eq!(deprecated_server_env(&[], env(&[])), None);
+    }
+
+    #[test]
+    fn orcher_server_url_and_the_flag_win_over_orcher_server() {
+        let both = env(&[
+            ("ORCHER_SERVER", "http://old:1"),
+            ("ORCHER_SERVER_URL", "http://new:2"),
+        ]);
+        assert_eq!(deprecated_server_env(&[], both), None);
+        let old = env(&[("ORCHER_SERVER", "http://old:1")]);
+        for flag in [
+            &["--server", "http://flag:3"][..],
+            &["--server=http://flag:3"][..],
+        ] {
+            let args: Vec<String> = flag.iter().map(|s| s.to_string()).collect();
+            assert_eq!(deprecated_server_env(&args, &old), None);
+        }
+    }
     use clap::CommandFactory;
 
-    /// Catches clashing flags and other mistakes clap only finds at run time,
-    /// such as a subcommand's `-n` shadowing the global `--namespace`.
+    /// `namespace create` sends a retention period only when one is given,
+    /// so the engine's own period applies otherwise; `update -r 0` returns a
+    /// namespace to the engine's period.
     #[test]
     fn the_command_tree_is_valid() {
         Cli::command().debug_assert();

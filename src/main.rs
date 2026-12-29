@@ -10,6 +10,13 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[tokio::main]
 async fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(old) =
+        orcher_cli::cli::deprecated_server_env(&args, |name| std::env::var(name).ok())
+    {
+        orcher_cli::cli::warn_deprecated_server_env();
+        std::env::set_var(orcher_cli::constants::SERVER_URL_ENV, old);
+    }
     let cli = Cli::parse();
 
     // Every reader of the config file finds it through ORCHER_CONFIG, so a
