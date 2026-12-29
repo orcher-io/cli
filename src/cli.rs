@@ -273,6 +273,89 @@ mod tests {
             assert_eq!(deprecated_server_env(&args, &old), None);
         }
     }
+    use clap::CommandFactory;
+
+    /// `namespace create` sends a retention period only when one is given,
+    /// so the engine's own period applies otherwise; `update -r 0` returns a
+    /// namespace to the engine's period.
+    #[test]
+    fn the_command_tree_is_valid() {
+        Cli::command().debug_assert();
+    }
+
+    /// Help does not name ORCHER Cloud, which is not available; it lists
+    /// `auth`, whose API-key login works against any engine.
+    #[test]
+    fn help_offers_auth_but_not_cloud() {
+        let help = Cli::command().render_long_help().to_string();
+        assert!(!help.to_lowercase().contains("cloud"), "{help}");
+        assert!(
+            help.lines().any(|l| l.trim_start().starts_with("auth ")),
+            "{help}"
+        );
+    }
+
+    /// `auth login` offers an API key only: password and device login need
+    /// a hosted gateway, so they are hidden, though they still parse.
+    #[test]
+    fn auth_login_help_offers_only_the_token() {
+        let mut cmd = Cli::command();
+        let login = cmd
+            .find_subcommand_mut("auth")
+            .and_then(|a| a.find_subcommand_mut("login"))
+            .unwrap();
+        let help = login.render_long_help().to_string();
+        assert!(help.contains("--token"), "{help}");
+        assert!(help.contains("--server"), "{help}");
+        for hidden in ["--password", "--device", "--provider", "--username"] {
+            assert!(!help.contains(hidden), "{hidden} in {help}");
+        }
+        assert!(!help.to_lowercase().contains("cloud"), "{help}");
+
+        for args in [
+            &["orcher", "auth", "login"][..],
+            &["orcher", "auth", "login", "--token"],
+            &["orcher", "auth", "login", "--password", "-u", "ada"],
+            &[
+                "orcher",
+                "auth",
+                "login",
+                "--device",
+                "--provider",
+                "github",
+            ],
+        ] {
+            let parsed = Cli::try_parse_from(args).unwrap();
+            assert!(matches!(parsed.command, Commands::Auth { .. }));
+        }
+        assert!(Cli::try_parse_from(["orcher", "auth", "login", "--token", "--device"]).is_err());
+    }
+
+    /// A subcommand flag sharing an id with a global one parses as the wrong
+    /// type and panics once the global is set: `server start --config` did.
+    #[test]
+    fn global_flags_and_subcommand_flags_do_not_collide() {
+        let parsed = Cli::try_parse_from([
+            "orcher",
+            "--config",
+            "/tmp/cli.yaml",
+            "server",
+            "start",
+            "--engine-config",
+            "/tmp/engine.toml",
+        ]);
+        assert!(parsed.is_ok());
+
+        // `new workflow` once had an `output` field, which took the global
+        // --output's value ("table") as the file to write.
+        let parsed = Cli::try_parse_from(["orcher", "new", "workflow", "ship-order"]).unwrap();
+        match parsed.command {
+            Commands::New {
+                resource: NewCommands::Workflow { file, .. },
+            } => assert_eq!(file, None),
+            _ => panic!("parsed as another command"),
+        }
+    }
 
     /// `namespace create` sends a retention period only when one is given,
     /// so the engine's own period applies otherwise; `update -r 0` returns a
