@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.2.2](https://github.com/orcher-io/cli/compare/v0.2.1...v0.2.2) (2026-12-29)
+
+
+### Features
+
+* **namespace:** set and unset single settings with --set and --unset ([#72](https://github.com/orcher-io/cli/issues/72)) ([ba183cb](https://github.com/orcher-io/cli/commit/ba183cb110fa3cf62569ea1bdf5a610619aa0e3d))
+
+
+### Bug Fixes
+
+* act on the context the command names ([#77](https://github.com/orcher-io/cli/issues/77)) ([be6fd74](https://github.com/orcher-io/cli/commit/be6fd74f2420bbf0fb205cc15586a72e23e1e658))
+* **auth:** delete every stored item on logout ([#84](https://github.com/orcher-io/cli/issues/84)) ([f9514b2](https://github.com/orcher-io/cli/commit/f9514b269099a25f1cd1a1e2a5f3cac1fd6453fd))
+* start new projects on the SDKs that keep every event ([#85](https://github.com/orcher-io/cli/issues/85)) ([2aaad72](https://github.com/orcher-io/cli/commit/2aaad726275addd4567e7dec46fb6c845b5b3b0b))
+* use a keychain library without the zbus advisory ([#83](https://github.com/orcher-io/cli/issues/83)) ([5bc34aa](https://github.com/orcher-io/cli/commit/5bc34aa3a7a2fc26ef0989cd3bfacc7d6443f35f))
+* use the current engine and SDK versions ([#81](https://github.com/orcher-io/cli/issues/81)) ([82e581b](https://github.com/orcher-io/cli/commit/82e581bb0c0dc1b0ba7736169694d883b51cbf28))
+* use the current engine and SDK versions ([#82](https://github.com/orcher-io/cli/issues/82)) ([553035c](https://github.com/orcher-io/cli/commit/553035c0d096081c3a3d78bf862206337c684e61))
+* **workflow:** name exported runs by the caller's workflow id ([#73](https://github.com/orcher-io/cli/issues/73)) ([9832b51](https://github.com/orcher-io/cli/commit/9832b5159e65d99fc954f7d5081a657a3d817fb5))
+
+
+### Documentation
+
+* link the Discord server ([#75](https://github.com/orcher-io/cli/issues/75)) ([11db198](https://github.com/orcher-io/cli/commit/11db1988786d4386c65512713d38e2ca8139bcab))
+
 ## [0.2.1](https://github.com/orcher-io/cli/compare/v0.2.0...v0.2.1) (2026-12-25)
 
 
