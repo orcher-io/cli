@@ -32,7 +32,7 @@ ENGINE_VERSION=$(sed -n 's/^pub const DEFAULT_ENGINE_VERSION: &str = "\(.*\)";/\
 [ -n "$ENGINE_VERSION" ] || { echo "cannot read DEFAULT_ENGINE_VERSION" >&2; exit 2; }
 
 export NO_COLOR=1
-export ORCHER_SERVER=http://localhost:$GRPC_PORT
+export ORCHER_SERVER_URL=http://localhost:$GRPC_PORT
 # A config file of its own, so the run neither reads nor changes yours.
 export ORCHER_CONFIG=$WORK/config.yaml
 
@@ -346,9 +346,9 @@ unset ORCHER_API_KEY
 ORCHER_TOKEN=$KEY "$ORCHER" workflow get auth-1 -o json >"$WORK/out" 2>"$WORK/err" </dev/null; STATUS=$?
 if [ "$STATUS" -eq 0 ] && jq -e '.status == "COMPLETED"' "$WORK/out" >/dev/null; then pass "ORCHER_TOKEN is sent the same way"; else fail "ORCHER_TOKEN is sent the same way"; fi
 export ORCHER_CREDENTIAL_STORE=file
-echo "not-the-key" | "$ORCHER" auth login --token --server "$ORCHER_SERVER" >"$WORK/out" 2>"$WORK/err"; STATUS=$?
+echo "not-the-key" | "$ORCHER" auth login --token --server "$ORCHER_SERVER_URL" >"$WORK/out" 2>"$WORK/err"; STATUS=$?
 if [ "$STATUS" -eq 1 ] && grep -q "did not accept the token" "$WORK/err"; then pass "auth login refuses a wrong token"; else fail "auth login refuses a wrong token"; fi
-echo "$KEY" | "$ORCHER" auth login --token --server "$ORCHER_SERVER" >"$WORK/out" 2>"$WORK/err"; STATUS=$?
+echo "$KEY" | "$ORCHER" auth login --token --server "$ORCHER_SERVER_URL" >"$WORK/out" 2>"$WORK/err"; STATUS=$?
 # The context is the one already pointing at this server (`local` on the
 # default port), or a new `auto-localhost`.
 CTX=$(sed -n "s/.*Logged in; using context '\(.*\)'.*/\1/p" "$WORK/out")

@@ -130,8 +130,12 @@ pub const CONTEXT_ENV: &str = "ORCHER_CONTEXT";
 /// Environment variable for namespace override
 pub const NAMESPACE_ENV: &str = "ORCHER_NAMESPACE";
 
-/// Environment variable for server URL override
-pub const SERVER_URL_ENV: &str = "ORCHER_SERVER";
+/// Environment variable for server URL override, the name every SDK reads
+pub const SERVER_URL_ENV: &str = "ORCHER_SERVER_URL";
+
+/// The name the CLI read the server URL from before, still read when
+/// `SERVER_URL_ENV` is not set
+pub const DEPRECATED_SERVER_URL_ENV: &str = "ORCHER_SERVER";
 
 /// Environment variable that lets credentials be sent unencrypted to another
 /// machine

@@ -370,16 +370,12 @@ pub fn print_started(opts: &EngineOptions, dashboard: Option<&str>) {
     );
 }
 
-/// How to point the CLI and workers at an engine on another gRPC port. The
-/// CLI and the projects `orcher new` makes read `ORCHER_SERVER`; the
-/// quickstart's workers read `ORCHER_URL`.
+/// How to point the CLI and workers at an engine on another gRPC port: the
+/// CLI, every SDK, the projects `orcher new` makes and the quickstart read
+/// `ORCHER_SERVER_URL`.
 fn point_at(grpc_port: u16) -> String {
     let url = format!("http://localhost:{grpc_port}");
-    format!(
-        "Point the CLI and your workers at it:\n  \
-         export ORCHER_SERVER={url}   # the CLI, and projects from `orcher new`\n  \
-         export ORCHER_URL={url}      # the quickstart's workers"
-    )
+    format!("Point the CLI and your workers at it:\n  export ORCHER_SERVER_URL={url}")
 }
 
 /// The `docker create` arguments for the engine container.
@@ -750,19 +746,15 @@ pub fn docker_available() -> Result<()> {
 mod tests {
     use super::*;
 
-    /// The quickstart's workers read `ORCHER_URL`, not `ORCHER_SERVER`: told
-    /// only the one, they kept dialing the default port.
+    /// The CLI and every worker read one name for the engine's address.
     #[test]
-    fn another_port_names_both_variables() {
+    fn another_port_names_the_one_variable() {
         let hint = point_at(50061);
         assert!(
-            hint.contains("export ORCHER_SERVER=http://localhost:50061"),
+            hint.contains("export ORCHER_SERVER_URL=http://localhost:50061"),
             "{hint}"
         );
-        assert!(
-            hint.contains("export ORCHER_URL=http://localhost:50061"),
-            "{hint}"
-        );
+        assert!(!hint.contains("ORCHER_URL="), "{hint}");
     }
 
     fn options() -> EngineOptions {

@@ -58,8 +58,9 @@ pub struct Cli {
     #[arg(long, global = true, env = "ORCHER_REDIS_URL", hide = true)]
     pub redis_url: Option<String>,
 
-    /// Server URL (gRPC endpoint) - overrides context config
-    #[arg(long, global = true, env = "ORCHER_SERVER")]
+    /// Server URL (gRPC endpoint) - overrides context config. Also read from
+    /// ORCHER_SERVER, deprecated
+    #[arg(long, global = true, env = "ORCHER_SERVER_URL")]
     pub server: Option<String>,
 
     /// REST API URL (the engine's HTTP port) - overrides context config

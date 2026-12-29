@@ -70,8 +70,8 @@ impl ConnectionManager {
     /// Create a new connection manager from global config
     ///
     /// Server URL resolution priority:
-    /// 1. `--server` flag (config.server)
-    /// 2. `ORCHER_SERVER` environment variable
+    /// 1. `--server` flag or `ORCHER_SERVER_URL` (config.server)
+    /// 2. `ORCHER_SERVER` environment variable, deprecated
     /// 3. Context config from ~/.orcher/config.yaml
     /// 4. Default: http://localhost:50051
     pub fn from_config(config: &GlobalConfig) -> Self {
@@ -80,8 +80,14 @@ impl ConnectionManager {
             debug!("Using server from --server flag: {}", server);
             normalize_server_url(server)
         }
-        // Priority 2: ORCHER_SERVER env var
-        else if let Ok(server) = std::env::var("ORCHER_SERVER") {
+        // Priority 2: ORCHER_SERVER, the name read before ORCHER_SERVER_URL
+        else if let Ok(server) = std::env::var(crate::constants::DEPRECATED_SERVER_URL_ENV) {
+            eprintln!(
+                "{}",
+                crate::utils::colors::warning(
+                    "ORCHER_SERVER is deprecated and will stop being read: set ORCHER_SERVER_URL instead"
+                )
+            );
             debug!("Using server from ORCHER_SERVER env var: {}", server);
             normalize_server_url(&server)
         }
@@ -392,7 +398,7 @@ impl ConnectionManager {
 }
 
 /// Connect to the gRPC orchestrator using settings resolved from the global
-/// config (`--server`/`ORCHER_SERVER`/context). Shared by every operation
+/// config (`--server`/`ORCHER_SERVER_URL`/`ORCHER_SERVER`/context). Shared by every operation
 /// command in place of per-command connect helpers.
 pub async fn connect_grpc(global_config: &GlobalConfig) -> Result<OrcherGrpcClient> {
     ConnectionManager::from_config(global_config)
@@ -559,6 +565,7 @@ mod tests {
     async fn test_connection_manager_default() {
         // Clear env vars that might interfere
         std::env::remove_var("ORCHER_SERVER");
+        std::env::remove_var("ORCHER_SERVER_URL");
         std::env::remove_var("ORCHER_NAMESPACE");
 
         let config = GlobalConfig::default();

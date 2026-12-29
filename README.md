@@ -119,7 +119,7 @@ Run `orcher <command> --help` for every flag and more examples.
 
 | Flag | Environment | Default | |
 |------|-------------|---------|---|
-| `--server` | `ORCHER_SERVER` | the context's, else `http://localhost:50051` | The engine's gRPC address. Without a scheme it uses TLS, except on this machine |
+| `--server` | `ORCHER_SERVER_URL` (`ORCHER_SERVER` still read, deprecated) | the context's, else `http://localhost:50051` | The engine's gRPC address. Without a scheme it uses TLS, except on this machine |
 | `--api-url` | `ORCHER_API_URL` | the context's `api`, else the `--server` host on port 8080 | The REST API: the engine's HTTP port. API keys, batch operations, log streaming |
 | `--context` | `ORCHER_CONTEXT` | the current context | A named environment from the config file |
 | `--config` | `ORCHER_CONFIG` | `~/.orcher/config.yaml` | The config file |
