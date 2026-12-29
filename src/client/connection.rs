@@ -71,7 +71,7 @@ impl ConnectionManager {
     ///
     /// Server URL resolution priority:
     /// 1. `--server`, `ORCHER_SERVER_URL`, or the deprecated `ORCHER_SERVER`
-    ///    (config.server, see `cli::server_or_deprecated_env`)
+    ///    (config.server, see `cli::deprecated_server_env`)
     /// 2. Context config from ~/.orcher/config.yaml
     /// 3. Default: http://localhost:50051
     pub fn from_config(config: &GlobalConfig) -> Self {

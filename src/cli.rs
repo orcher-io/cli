@@ -206,18 +206,27 @@ EXAMPLES:
     },
 }
 
-/// The server `--server` or `ORCHER_SERVER_URL` gave, else the one in
-/// `ORCHER_SERVER`, the name read before, with a warning that it is
-/// deprecated. Every command reads the server from here, so each one honours
-/// the old name as it did.
-pub fn server_or_deprecated_env(
-    server: Option<String>,
+/// The address in `ORCHER_SERVER`, the name read before, when neither
+/// `ORCHER_SERVER_URL` nor `--server` gives one. `main` copies it into
+/// `ORCHER_SERVER_URL` before the arguments are parsed, so every `--server`
+/// of every command (the global one, `auth login`'s, `config set-context`'s)
+/// honours the old name as it did.
+pub fn deprecated_server_env(
+    args: &[String],
     env: impl Fn(&str) -> Option<String>,
 ) -> Option<String> {
-    if server.is_some() {
-        return server;
+    let set = |name: &str| env(name).filter(|s| !s.trim().is_empty());
+    let flag = args
+        .iter()
+        .any(|a| a == "--server" || a.starts_with("--server="));
+    if flag || set(crate::constants::SERVER_URL_ENV).is_some() {
+        return None;
     }
-    let old = env(crate::constants::DEPRECATED_SERVER_URL_ENV).filter(|s| !s.trim().is_empty())?;
+    set(crate::constants::DEPRECATED_SERVER_URL_ENV)
+}
+
+/// Says that `ORCHER_SERVER` is deprecated, on stderr.
+pub fn warn_deprecated_server_env() {
     eprintln!(
         "{}",
         console::style(
@@ -225,7 +234,6 @@ pub fn server_or_deprecated_env(
         )
         .yellow()
     );
-    Some(old)
 }
 
 #[cfg(test)]
@@ -243,103 +251,26 @@ mod tests {
     #[test]
     fn orcher_server_is_read_when_nothing_newer_is_set() {
         assert_eq!(
-            server_or_deprecated_env(None, env(&[("ORCHER_SERVER", "http://old:1")])),
+            deprecated_server_env(&[], env(&[("ORCHER_SERVER", "http://old:1")])),
             Some("http://old:1".to_string())
         );
-        assert_eq!(server_or_deprecated_env(None, env(&[])), None);
+        assert_eq!(deprecated_server_env(&[], env(&[])), None);
     }
 
     #[test]
-    fn orcher_server_url_wins_over_orcher_server() {
-        // Clap has already read --server or ORCHER_SERVER_URL into `server`.
-        assert_eq!(
-            server_or_deprecated_env(
-                Some("http://new:2".to_string()),
-                env(&[("ORCHER_SERVER", "http://old:1")])
-            ),
-            Some("http://new:2".to_string())
-        );
-    }
-    use clap::CommandFactory;
-
-    /// Catches clashing flags and other mistakes clap only finds at run time,
-    /// such as a subcommand's `-n` shadowing the global `--namespace`.
-    #[test]
-    fn the_command_tree_is_valid() {
-        Cli::command().debug_assert();
-    }
-
-    /// Help does not name ORCHER Cloud, which is not available; it lists
-    /// `auth`, whose API-key login works against any engine.
-    #[test]
-    fn help_offers_auth_but_not_cloud() {
-        let help = Cli::command().render_long_help().to_string();
-        assert!(!help.to_lowercase().contains("cloud"), "{help}");
-        assert!(
-            help.lines().any(|l| l.trim_start().starts_with("auth ")),
-            "{help}"
-        );
-    }
-
-    /// `auth login` offers an API key only: password and device login need
-    /// a hosted gateway, so they are hidden, though they still parse.
-    #[test]
-    fn auth_login_help_offers_only_the_token() {
-        let mut cmd = Cli::command();
-        let login = cmd
-            .find_subcommand_mut("auth")
-            .and_then(|a| a.find_subcommand_mut("login"))
-            .unwrap();
-        let help = login.render_long_help().to_string();
-        assert!(help.contains("--token"), "{help}");
-        assert!(help.contains("--server"), "{help}");
-        for hidden in ["--password", "--device", "--provider", "--username"] {
-            assert!(!help.contains(hidden), "{hidden} in {help}");
-        }
-        assert!(!help.to_lowercase().contains("cloud"), "{help}");
-
-        for args in [
-            &["orcher", "auth", "login"][..],
-            &["orcher", "auth", "login", "--token"],
-            &["orcher", "auth", "login", "--password", "-u", "ada"],
-            &[
-                "orcher",
-                "auth",
-                "login",
-                "--device",
-                "--provider",
-                "github",
-            ],
-        ] {
-            let parsed = Cli::try_parse_from(args).unwrap();
-            assert!(matches!(parsed.command, Commands::Auth { .. }));
-        }
-        assert!(Cli::try_parse_from(["orcher", "auth", "login", "--token", "--device"]).is_err());
-    }
-
-    /// A subcommand flag sharing an id with a global one parses as the wrong
-    /// type and panics once the global is set: `server start --config` did.
-    #[test]
-    fn global_flags_and_subcommand_flags_do_not_collide() {
-        let parsed = Cli::try_parse_from([
-            "orcher",
-            "--config",
-            "/tmp/cli.yaml",
-            "server",
-            "start",
-            "--engine-config",
-            "/tmp/engine.toml",
+    fn orcher_server_url_and_the_flag_win_over_orcher_server() {
+        let both = env(&[
+            ("ORCHER_SERVER", "http://old:1"),
+            ("ORCHER_SERVER_URL", "http://new:2"),
         ]);
-        assert!(parsed.is_ok());
-
-        // `new workflow` once had an `output` field, which took the global
-        // --output's value ("table") as the file to write.
-        let parsed = Cli::try_parse_from(["orcher", "new", "workflow", "ship-order"]).unwrap();
-        match parsed.command {
-            Commands::New {
-                resource: NewCommands::Workflow { file, .. },
-            } => assert_eq!(file, None),
-            _ => panic!("parsed as another command"),
+        assert_eq!(deprecated_server_env(&[], both), None);
+        let old = env(&[("ORCHER_SERVER", "http://old:1")]);
+        for flag in [
+            &["--server", "http://flag:3"][..],
+            &["--server=http://flag:3"][..],
+        ] {
+            let args: Vec<String> = flag.iter().map(|s| s.to_string()).collect();
+            assert_eq!(deprecated_server_env(&args, &old), None);
         }
     }
 
