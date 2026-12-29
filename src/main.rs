@@ -76,7 +76,9 @@ async fn main() {
         quiet: cli.quiet,
         no_color: cli.no_color,
         redis_url: cli.redis_url,
-        server: cli.server,
+        server: orcher_cli::cli::server_or_deprecated_env(cli.server, |name| {
+            std::env::var(name).ok()
+        }),
         api_url: cli.api_url,
     };
 

@@ -206,9 +206,60 @@ EXAMPLES:
     },
 }
 
+/// The server `--server` or `ORCHER_SERVER_URL` gave, else the one in
+/// `ORCHER_SERVER`, the name read before, with a warning that it is
+/// deprecated. Every command reads the server from here, so each one honours
+/// the old name as it did.
+pub fn server_or_deprecated_env(
+    server: Option<String>,
+    env: impl Fn(&str) -> Option<String>,
+) -> Option<String> {
+    if server.is_some() {
+        return server;
+    }
+    let old = env(crate::constants::DEPRECATED_SERVER_URL_ENV).filter(|s| !s.trim().is_empty())?;
+    eprintln!(
+        "{}",
+        console::style(
+            "warning: ORCHER_SERVER is deprecated and will stop being read: set ORCHER_SERVER_URL instead"
+        )
+        .yellow()
+    );
+    Some(old)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn env(vars: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+        move |name| {
+            vars.iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| v.to_string())
+        }
+    }
+
+    #[test]
+    fn orcher_server_is_read_when_nothing_newer_is_set() {
+        assert_eq!(
+            server_or_deprecated_env(None, env(&[("ORCHER_SERVER", "http://old:1")])),
+            Some("http://old:1".to_string())
+        );
+        assert_eq!(server_or_deprecated_env(None, env(&[])), None);
+    }
+
+    #[test]
+    fn orcher_server_url_wins_over_orcher_server() {
+        // Clap has already read --server or ORCHER_SERVER_URL into `server`.
+        assert_eq!(
+            server_or_deprecated_env(
+                Some("http://new:2".to_string()),
+                env(&[("ORCHER_SERVER", "http://old:1")])
+            ),
+            Some("http://new:2".to_string())
+        );
+    }
     use clap::CommandFactory;
 
     /// Catches clashing flags and other mistakes clap only finds at run time,
