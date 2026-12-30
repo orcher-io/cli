@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.3](https://github.com/orcher-io/cli/compare/v0.2.2...v0.2.3) (2026-12-30)
+
+
+### Features
+
+* read the engine address from ORCHER_SERVER_URL ([#88](https://github.com/orcher-io/cli/issues/88)) ([8355a08](https://github.com/orcher-io/cli/commit/8355a0849fd0535bb69f223f34ccaa78c40c951b))
+
+
+### Bug Fixes
+
+* clear three advisories from the dependencies ([#89](https://github.com/orcher-io/cli/issues/89)) ([eae7875](https://github.com/orcher-io/cli/commit/eae78759b8a31e8d20387550734a9c7cecda5310))
+* use the current engine and SDK versions ([#86](https://github.com/orcher-io/cli/issues/86)) ([58a8ca8](https://github.com/orcher-io/cli/commit/58a8ca842f740d1852ae8070bce3f73003d51968))
+
 ## [0.2.2](https://github.com/orcher-io/cli/compare/v0.2.1...v0.2.2) (2026-12-29)
 
 
