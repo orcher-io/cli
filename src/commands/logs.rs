@@ -2,19 +2,18 @@
 //! gRPC for one-shot retrieval; HTTP/SSE for `--follow` streaming.
 
 use crate::client::connection::{ConnectionManager, ServerType};
+use crate::client::event_stream::EventStream;
 use crate::client::grpc_client::OrcherGrpcClient;
 use crate::error::{CliError, Result};
 use crate::render;
 use crate::time::Timestamptz;
 use crate::utils::GlobalConfig;
 use console::style;
-use futures::StreamExt;
-use reqwest_eventsource::{Event as SseEvent, EventSource};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::io::{self, Write};
 use std::time::Duration;
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 
 /// Type of logs to retrieve
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -827,10 +826,7 @@ async fn follow_logs_sse(
     // Create SSE client
     let client = reqwest::Client::new();
     let request = crate::client::with_gateway_auth(client.get(&url), global_config)?;
-    let mut event_source = EventSource::new(request).map_err(|e| CliError::Network {
-        message: format!("Failed to create SSE connection: {}", e),
-        source: None,
-    })?;
+    let mut events = EventStream::new(request);
 
     // Set up signal handler for graceful shutdown
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::mpsc::channel::<()>(1);
@@ -843,64 +839,50 @@ async fn follow_logs_sse(
     // Process SSE events
     loop {
         tokio::select! {
-            event = event_source.next() => {
-                match event {
-                    Some(Ok(SseEvent::Open)) => {
-                        debug!("SSE connection opened");
-                    }
-                    Some(Ok(SseEvent::Message(msg))) => {
-                        // Parse log entry
-                        match serde_json::from_str::<LogEntry>(&msg.data) {
-                            Ok(log) => {
-                                // Check for stream complete event
-                                if let Ok(complete) = serde_json::from_str::<StreamCompleteEvent>(&msg.data) {
-                                    if complete.event_type == "stream_complete" {
-                                        if !global_config.quiet {
-                                            println!(
-                                                "\n{}  Log stream completed for execution '{}'",
-                                                style("✓").green(),
-                                                complete.execution_id
-                                            );
-                                        }
-                                        break;
-                                    }
+            event = events.next() => {
+                let data = event?;
+                // Parse log entry
+                match serde_json::from_str::<LogEntry>(&data) {
+                    Ok(log) => {
+                        // Check for stream complete event
+                        if let Ok(complete) = serde_json::from_str::<StreamCompleteEvent>(&data) {
+                            if complete.event_type == "stream_complete" {
+                                if !global_config.quiet {
+                                    println!(
+                                        "\n{}  Log stream completed for execution '{}'",
+                                        style("✓").green(),
+                                        complete.execution_id
+                                    );
                                 }
-
-                                // Apply grep filter if specified
-                                if let Some(pattern) = &logs_config.grep {
-                                    if !log.message.contains(pattern) && !log.level.contains(pattern) {
-                                        continue;
-                                    }
-                                }
-
-                                // Display log entry
-                                display_log_entry(&log, logs_config, global_config)?;
-                            }
-                            Err(e) => {
-                                // Try parsing as stream complete event
-                                if let Ok(complete) = serde_json::from_str::<StreamCompleteEvent>(&msg.data) {
-                                    if complete.event_type == "stream_complete" {
-                                        if !global_config.quiet {
-                                            println!(
-                                                "\n{}  Log stream completed for execution '{}'",
-                                                style("✓").green(),
-                                                complete.execution_id
-                                            );
-                                        }
-                                        break;
-                                    }
-                                }
-                                debug!("Failed to parse SSE message: {} - data: {}", e, msg.data);
+                                break;
                             }
                         }
+
+                        // Apply grep filter if specified
+                        if let Some(pattern) = &logs_config.grep {
+                            if !log.message.contains(pattern) && !log.level.contains(pattern) {
+                                continue;
+                            }
+                        }
+
+                        // Display log entry
+                        display_log_entry(&log, logs_config, global_config)?;
                     }
-                    Some(Err(e)) => {
-                        warn!("SSE error: {}", e);
-                        // Continue on transient errors
-                    }
-                    None => {
-                        // Stream ended
-                        break;
+                    Err(e) => {
+                        // Try parsing as stream complete event
+                        if let Ok(complete) = serde_json::from_str::<StreamCompleteEvent>(&data) {
+                            if complete.event_type == "stream_complete" {
+                                if !global_config.quiet {
+                                    println!(
+                                        "\n{}  Log stream completed for execution '{}'",
+                                        style("✓").green(),
+                                        complete.execution_id
+                                    );
+                                }
+                                break;
+                            }
+                        }
+                        debug!("Failed to parse SSE message: {} - data: {}", e, data);
                     }
                 }
             }
