@@ -6,6 +6,7 @@ pub mod auth;
 pub mod config;
 pub mod connection;
 pub mod device_flow;
+pub mod event_stream;
 pub mod grpc_client;
 pub mod http_client;
 pub mod plaintext;
