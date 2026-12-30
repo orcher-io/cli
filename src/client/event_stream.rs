@@ -12,6 +12,11 @@ use tracing::{debug, warn};
 const RECONNECT_DELAY: Duration = Duration::from_millis(300);
 /// The wait doubles after each failure, up to this.
 const MAX_RECONNECT_DELAY: Duration = Duration::from_secs(5);
+/// The longest wait that a server can ask for. It can't ask for a shorter one
+/// than `RECONNECT_DELAY`, so a stream that keeps ending is not hammered.
+const MAX_SERVER_DELAY: Duration = Duration::from_secs(60);
+/// The most that one event can hold.
+const MAX_EVENT_BYTES: usize = 16 * 1024 * 1024;
 
 /// The events of a server-sent event stream. It reconnects when the
 /// connection fails or ends, from the last event the server gave an id.
@@ -34,8 +39,8 @@ impl EventStream {
         }
     }
 
-    /// The data of the next event. Fails only when the server refuses the
-    /// stream, which another try would not change.
+    /// The data of the next event. Fails when another try would not help: the
+    /// server refuses the stream, or sends an event that is too large.
     pub async fn next(&mut self) -> Result<String> {
         loop {
             if let Some(data) = self.events.pop_front() {
@@ -46,7 +51,7 @@ impl EventStream {
                 continue;
             };
             match response.chunk().await {
-                Ok(Some(chunk)) => self.events.extend(self.parser.feed(&chunk)),
+                Ok(Some(chunk)) => self.events.extend(self.parser.feed(&chunk)?),
                 Ok(None) => {
                     debug!("event stream ended; reconnecting");
                     self.response = None;
@@ -82,6 +87,11 @@ impl EventStream {
         };
         let endpoint = Some(response.url().path().to_string());
         let status = response.status();
+        if matches!(status.as_u16(), 429 | 502 | 503 | 504) {
+            warn!("the event stream answered {}; trying again", status);
+            self.wait().await;
+            return Ok(());
+        }
         if !status.is_success() {
             return Err(CliError::Api {
                 status: status.as_u16(),
@@ -143,7 +153,7 @@ impl Parser {
         self.data = None;
     }
 
-    fn feed(&mut self, bytes: &[u8]) -> Vec<String> {
+    fn feed(&mut self, bytes: &[u8]) -> Result<Vec<String>> {
         let mut events = Vec::new();
         for &byte in bytes {
             let after_cr = std::mem::replace(&mut self.after_cr, byte == b'\r');
@@ -155,8 +165,18 @@ impl Parser {
                 }
                 _ => self.line.push(byte),
             }
+            let size = self.line.len() + self.data.as_ref().map_or(0, String::len);
+            if size > MAX_EVENT_BYTES {
+                return Err(CliError::Network {
+                    message: format!(
+                        "the server sent an event larger than {} MiB",
+                        MAX_EVENT_BYTES / (1024 * 1024)
+                    ),
+                    source: None,
+                });
+            }
         }
-        events
+        Ok(events)
     }
 
     /// Takes a whole line in, and returns the event's data if it ends one.
@@ -181,7 +201,8 @@ impl Parser {
             "id" if !value.contains('\0') => self.last_id = value.to_string(),
             "retry" if value.bytes().all(|b| b.is_ascii_digit()) => {
                 if let Ok(ms) = value.parse() {
-                    self.retry = Some(Duration::from_millis(ms));
+                    let asked = Duration::from_millis(ms);
+                    self.retry = Some(asked.clamp(RECONNECT_DELAY, MAX_SERVER_DELAY));
                 }
             }
             // A comment (an empty field name), the event's type, or a field
@@ -197,7 +218,7 @@ mod tests {
     use super::*;
 
     fn parse(stream: &[u8]) -> Vec<String> {
-        Parser::default().feed(stream)
+        Parser::default().feed(stream).unwrap()
     }
 
     #[test]
@@ -213,8 +234,8 @@ mod tests {
         let stream = "\u{feff}data: héllo\r\ndata: 2\r\n\r\ndata: 3\r\n\r\n".as_bytes();
         for at in 0..=stream.len() {
             let mut parser = Parser::default();
-            let mut events = parser.feed(&stream[..at]);
-            events.extend(parser.feed(&stream[at..]));
+            let mut events = parser.feed(&stream[..at]).unwrap();
+            events.extend(parser.feed(&stream[at..]).unwrap());
             assert_eq!(events, ["héllo\n2", "3"], "split at {at}");
         }
     }
@@ -231,6 +252,57 @@ mod tests {
     fn an_unfinished_event_is_not_reported() {
         assert_eq!(parse(b"data: a\n\ndata: b\n"), ["a"]);
         assert_eq!(parse(b"data: \xFF\n\n"), ["\u{fffd}"]);
+    }
+
+    #[test]
+    fn the_servers_wait_is_kept_within_limits() {
+        for (asked, used) in [("0", 300), ("2000", 2000), ("99999999999", 60_000)] {
+            let mut parser = Parser::default();
+            parser.feed(format!("retry: {asked}\n").as_bytes()).unwrap();
+            assert_eq!(parser.retry, Some(Duration::from_millis(used)), "{asked}");
+        }
+    }
+
+    #[test]
+    fn an_event_that_is_too_large_is_an_error() {
+        // As one line that never ends, and as many short ones.
+        let line = [b"data: ".as_slice(), &vec![b'a'; MAX_EVENT_BYTES]].concat();
+        let lines = b"data: 0123456789\n".repeat(MAX_EVENT_BYTES / 10);
+        for stream in [line, lines] {
+            let error = Parser::default().feed(&stream).unwrap_err();
+            assert!(error.to_string().contains("larger than 16 MiB"), "{error}");
+        }
+        // The limit is for one event, not for the stream.
+        let event = [
+            b"data: ".as_slice(),
+            &vec![b'a'; MAX_EVENT_BYTES / 2],
+            b"\n\n",
+        ]
+        .concat();
+        assert_eq!(parse(&event.repeat(3)).len(), 3);
+    }
+
+    #[tokio::test]
+    async fn it_tries_again_while_the_server_is_unavailable() {
+        for status in [429, 502, 503, 504] {
+            let mut server = mockito::Server::new_async().await;
+            let busy = server
+                .mock("GET", "/")
+                .with_status(status)
+                .expect(1)
+                .create_async()
+                .await;
+            let ready = server
+                .mock("GET", "/")
+                .with_header("content-type", "text/event-stream")
+                .with_body("data: a\n\n")
+                .create_async()
+                .await;
+            let mut events = EventStream::new(reqwest::Client::new().get(server.url()));
+            assert_eq!(events.next().await.unwrap(), "a", "{status}");
+            busy.assert_async().await;
+            ready.assert_async().await;
+        }
     }
 
     #[tokio::test]
