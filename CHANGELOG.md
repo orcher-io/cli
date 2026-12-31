@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.4](https://github.com/orcher-io/cli/compare/v0.2.3...v0.2.4) (2026-12-31)
+
+
+### Bug Fixes
+
+* start engine 0.8.0 by default ([#91](https://github.com/orcher-io/cli/issues/91)) ([9074565](https://github.com/orcher-io/cli/commit/907456563c5438f09124085618119e07b223a06a))
+* use the current engine and SDK versions ([#92](https://github.com/orcher-io/cli/issues/92)) ([67ff0cf](https://github.com/orcher-io/cli/commit/67ff0cf80e747cc18645d4df7824561998721f58))
+
 ## [0.2.3](https://github.com/orcher-io/cli/compare/v0.2.2...v0.2.3) (2026-12-30)
 
 
