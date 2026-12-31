@@ -56,8 +56,24 @@ jobs:
           gh release view "$TAG" >/dev/null
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-  crates:
+  # Builds the crate as crates.io will have it. It runs the
+  # dependencies' code, so it cannot publish.
+  package:
     needs: target
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+      - run: cargo package --locked -p orcher
+
+  # Uploads what `package` built, without building it again (--no-verify).
+  crates:
+    needs: [target, package]
     runs-on: ubuntu-latest
     environment:
       name: crates-io
@@ -91,7 +107,7 @@ jobs:
             echo "orcher $VERSION is already on crates.io; skipping."
             exit 0
           fi
-          cargo publish --locked -p orcher
+          cargo publish --locked --no-verify -p orcher
 
   wheels:
     needs: target
