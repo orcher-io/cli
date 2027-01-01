@@ -466,10 +466,13 @@ impl OrcherGrpcClient {
         &mut self,
         workflow_type: &str,
         workflow_id: Option<&str>,
+        id_reuse: Option<orcher_proto::orcher::v1::WorkflowIdReusePolicy>,
         task_queue: &str,
         input: Option<Vec<u8>>,
     ) -> Result<StartWorkflowResponse> {
         let request = StartWorkflowRequest {
+            // Unset: the engine's default.
+            workflow_id_reuse_policy: id_reuse.map_or(0, |policy| policy as i32),
             workflow_id: workflow_id.unwrap_or_default().to_string(),
             workflow_type: workflow_type.to_string(),
             task_queue: task_queue.to_string(),

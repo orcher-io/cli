@@ -156,6 +156,7 @@ async fn submit_workflow(
             .start_workflow(
                 workflow_type,
                 None, // Let server generate workflow_id
+                None,
                 task_queue,
                 Some(input),
             )
@@ -167,7 +168,7 @@ async fn submit_workflow(
     } else {
         // Quiet mode - no spinner
         let response = client
-            .start_workflow(workflow_type, None, task_queue, Some(input))
+            .start_workflow(workflow_type, None, None, task_queue, Some(input))
             .await?;
 
         Ok((response.workflow_id, response.execution_id))
