@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.5](https://github.com/orcher-io/cli/compare/v0.2.4...v0.2.5) (2027-01-02)
+
+
+### Bug Fixes
+
+* start engine 0.8.1 by default ([#95](https://github.com/orcher-io/cli/issues/95)) ([569bd85](https://github.com/orcher-io/cli/commit/569bd859d9a037947e6a5a4e469f3859f5a14990))
+* update zbus for a deadlock advisory ([#98](https://github.com/orcher-io/cli/issues/98)) ([2c727e7](https://github.com/orcher-io/cli/commit/2c727e7a6393207c509a0fff2cd5061b63591881))
+
 ## [0.2.4](https://github.com/orcher-io/cli/compare/v0.2.3...v0.2.4) (2026-12-31)
 
 
