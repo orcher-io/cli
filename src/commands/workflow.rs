@@ -42,6 +42,12 @@ pub enum WorkflowCommands {
         #[arg(long = "id")]
         workflow_id: Option<String>,
 
+        /// What to do when --id is already in use. An id whose run is still
+        /// open is refused under every choice but terminate-if-running.
+        /// Unset: the engine's default
+        #[arg(long = "id-reuse", value_enum, requires = "workflow_id")]
+        id_reuse: Option<IdReuse>,
+
         /// The workflow's input, as JSON
         #[arg(short = 'i', long = "input")]
         input: Option<String>,
@@ -251,6 +257,7 @@ pub async fn execute(cmd: WorkflowCommand, global_config: &GlobalConfig) -> Resu
             workflow_type,
             task_queue,
             workflow_id,
+            id_reuse,
             input,
             input_file,
             wait,
@@ -264,6 +271,7 @@ pub async fn execute(cmd: WorkflowCommand, global_config: &GlobalConfig) -> Resu
             start_workflow(
                 &workflow_type,
                 workflow_id.as_deref(),
+                id_reuse,
                 &task_queue,
                 input,
                 wait.then_some(timeout),
@@ -1093,10 +1101,38 @@ async fn send_event_to_workflow(
     Ok(())
 }
 
+/// What a start does when its workflow id is already in use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum IdReuse {
+    /// Start once the previous run has closed, however it closed
+    AllowDuplicate,
+    /// Start once the previous run has closed without completing
+    AllowDuplicateFailedOnly,
+    /// Never start an id a run has carried before
+    RejectDuplicate,
+    /// Terminate the open run, if there is one, and start
+    TerminateIfRunning,
+}
+
+impl IdReuse {
+    /// The policy as the engine's start request names it.
+    pub fn to_proto(self) -> orcher_proto::orcher::v1::WorkflowIdReusePolicy {
+        use orcher_proto::orcher::v1::WorkflowIdReusePolicy as P;
+        match self {
+            Self::AllowDuplicate => P::AllowDuplicate,
+            Self::AllowDuplicateFailedOnly => P::AllowDuplicateFailedOnly,
+            Self::RejectDuplicate => P::RejectDuplicate,
+            Self::TerminateIfRunning => P::TerminateIfRunning,
+        }
+    }
+}
+
 /// Start a workflow, and with `wait`, wait for its result.
+#[allow(clippy::too_many_arguments)]
 async fn start_workflow(
     workflow_type: &str,
     workflow_id: Option<&str>,
+    id_reuse: Option<IdReuse>,
     task_queue: &str,
     input: Option<Vec<u8>>,
     wait: Option<Duration>,
@@ -1104,7 +1140,13 @@ async fn start_workflow(
 ) -> Result<()> {
     let mut client = crate::client::connection::connect_grpc(global_config).await?;
     let started = client
-        .start_workflow(workflow_type, workflow_id, task_queue, input)
+        .start_workflow(
+            workflow_type,
+            workflow_id,
+            id_reuse.map(IdReuse::to_proto),
+            task_queue,
+            input,
+        )
         .await?;
 
     if let Some(timeout) = wait {

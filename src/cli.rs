@@ -357,6 +357,51 @@ mod tests {
         }
     }
 
+    /// `workflow start` sends an id reuse policy only when one is given,
+    /// so the engine's default applies otherwise, and only with an --id.
+    #[test]
+    fn workflow_start_sends_an_id_reuse_policy_only_when_given() {
+        use commands::workflow::{IdReuse, WorkflowCommands};
+
+        let reuse = |args: &[&str]| match Cli::try_parse_from(args).unwrap().command {
+            Commands::Workflow(wf) => match wf.action {
+                WorkflowCommands::Start { id_reuse, .. } => id_reuse,
+                _ => panic!("parsed as another workflow command"),
+            },
+            _ => panic!("parsed as another command"),
+        };
+        assert_eq!(
+            reuse(&["orcher", "workflow", "start", "order", "--id", "order-42"]),
+            None
+        );
+        assert_eq!(
+            reuse(&[
+                "orcher",
+                "workflow",
+                "start",
+                "order",
+                "--id",
+                "order-42",
+                "--id-reuse",
+                "allow-duplicate-failed-only",
+            ]),
+            Some(IdReuse::AllowDuplicateFailedOnly)
+        );
+        assert_eq!(
+            IdReuse::AllowDuplicateFailedOnly.to_proto(),
+            orcher_proto::orcher::v1::WorkflowIdReusePolicy::AllowDuplicateFailedOnly
+        );
+        assert!(Cli::try_parse_from([
+            "orcher",
+            "workflow",
+            "start",
+            "order",
+            "--id-reuse",
+            "allow-duplicate",
+        ])
+        .is_err());
+    }
+
     /// `namespace create` sends a retention period only when one is given,
     /// so the engine's own period applies otherwise; `update -r 0` returns a
     /// namespace to the engine's period.
